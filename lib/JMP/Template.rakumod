@@ -1,10 +1,18 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 
-#| simple Template engine
-class JMP::Template {
-    method render (Str $string is copy, %params) {
-        # globally substitute [-name-] tokens for values from the params hash;
-        # a token with no value is left as it is (same as go-jmp)
-        $string ~~ s:g/'[-' (<[a..z-]>+) '-]'/{ my $key = ~$0; %params{$key}:exists ?? %params{$key} !! '[-' ~ $key ~ '-]' }/;
-        return $string;
-    }
+#| Fills the [-slots-] of a template with values. The config file's command
+#| templates and jmp's own sentences are both written this way.
+unit class JMP::Template;
+
+#| the template with each [-name-] replaced by its value
+method render (Str $template is copy, %values) {
+    $template ~~ s:g/'[-' (<[a..z-]>+) '-]'/{ self!value-for(~$0, %values) }/;
+    return $template;
+}
+
+#| the value for a slot. A slot with no value is left as it was written
+#| (the same as go-jmp), so a template can name a slot jmp does not fill.
+method !value-for (Str $name, %values) {
+    return %values{$name} if %values{$name}:exists;
+    return '[-' ~ $name ~ '-]';
 }

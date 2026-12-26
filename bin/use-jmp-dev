@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 set -euo pipefail
 
 # Source this file to route `jmp` to this repo's dev launcher for the

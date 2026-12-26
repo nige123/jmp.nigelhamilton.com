@@ -1,3 +1,4 @@
+<!-- Copyright Nige Ltd. Author: Nigel Hamilton. -->
 # jmp
 
 `jmp` helps you jump from search results, command output, and recent history straight into your editor.

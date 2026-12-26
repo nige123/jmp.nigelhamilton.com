@@ -3,3 +3,5 @@ lib/.precomp
 .idea/
 build/
 dist/
+*.swp
+*.save

@@ -1,16 +1,17 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 
-class JMP::Memory::Command {
+#| A remembered command: the jmp that was run, and the directory it was run in.
+unit class JMP::Memory::Command;
 
-    has $.current-directory is rw;          # the CWD at the time the hit was found
-    has $.jmp-command       is rw;          # the original command that generated the hit
+has $.current-directory is rw;      # where the person was when they ran it
+has $.jmp-command       is rw;      # the jmp that led to the hit remembered after it
 
-    method render {
-        return $!current-directory ~ '> ' ~ $!jmp-command;
-    }
+method render {
+    return $!current-directory ~ '> ' ~ $!jmp-command;
+}
 
-    method execute {
-        chdir($!current-directory);
-        shell $!jmp-command;
-    }
-
+#| run the command again, from where it was first run
+method execute {
+    chdir($!current-directory);
+    shell $!jmp-command;
 }

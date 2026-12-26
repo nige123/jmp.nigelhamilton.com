@@ -7,6 +7,7 @@ This file is the top-level operating contract for Copilot, VS Code agents, and a
 ## How agents should work here
 
 - Read `agents/START_HERE.md` first.
+- Read `SOURCE-MAP.md` before changing code: it says where to go to change a thing, and a test keeps it true.
 - Preserve existing command semantics unless the task explicitly changes them.
 - Prefer small, reviewable patches over broad rewrites.
 - Keep core logic separate from CLI parsing, formatting, filesystem access, and shell integration.

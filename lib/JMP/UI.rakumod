@@ -1,624 +1,378 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 
-use Terminal::UI;
-use JMP::File::Hit;
-use JMP::Version;
+use JMP::UI::Footer;
+use JMP::UI::Help;
+use JMP::UI::Preview;
+use JMP::UI::Prompt;
+use JMP::UI::Screen;
+use JMP::Words;
 
-class JMP::UI {
+#| The interface: what it shows and what each key does. It shows hits in
+#| the results pane, previews the one the person chooses, and hands the
+#| line they choose there to the editor. From inside it they can ask for
+#| more: jmp in, jmp on and jmp to.
+unit class JMP::UI;
 
-    has $.title     is required;
-    has $.editor    is required;
-    has @.hits      is required;
+# Terminal::UI's own actions that move a pane's cursor
+my constant CURSOR-MOVES = <
+    select-up select-down select-up_10 select-down_10
+    page-up page-down select-first select-last
+>;
 
-    has $.ui;
-    has $.searcher;
-    has $.outputer;
-    has $.locater;
-    has $!preview-hit;
-    has Int $!preview-line-number = 1;
-    has Bool $!editing-preview = False;
-    has $!results-pane;
-    has $!preview-pane;
-    has $!title-pane;
-    has $!footer-pane;
-    has Str $!footer-text = '';
-    has Str $!search-buffer = '';
-    has Str $!output-buffer = '';
-    has Str $!locate-buffer = '';
-    has Str $!input-context = '';
-    has Bool $!shutdown-done = False;
+has $.title  is required;       # the jmp on show: `jmp in ...`, `jmp on ...`
+has $.editor is required;
+has @.hits   is required;
 
-    #| the footer's version label
-    method version-text { 'jmp v' ~ JMP::Version::VERSION }
+# what the person can ask for from inside the interface. Each takes what
+# was typed and gives back hits; one that is left out is not offered.
+has $.searcher;                 # jmp in
+has $.outputer;                 # jmp on
+has $.locater;                  # jmp to
 
-    #| the footer's action hints, one per available callback
-    method footer-actions-text {
-        my $text = '[↑][↓] [←][→] select';
-        $text ~= '  [i]n search' if $!searcher.defined;
-        $text ~= '  [o]n cmd'    if $!outputer.defined;
-        $text ~= '  [t]o file'   if $!locater.defined;
-        $text ~= '  [h]elp  [q]uit';
-        return $text;
+has $!screen = JMP::UI::Screen.new;
+has $!footer = JMP::UI::Footer.new;
+has $!prompt = JMP::UI::Prompt.new;
+has $!preview;                  # JMP::UI::Preview, once the screen is open
+
+has Bool $!is-editing = False;
+
+#| show the interface, and stay in it until the person leaves
+method display {
+    $!screen.open;
+    $!preview = JMP::UI::Preview.new(pane => $!screen.preview-pane);
+
+    self!fill-panes;
+    self!wire-choosing;
+    self!wire-cursor-counter;
+    self!wire-typing;
+    self!wire-keys;
+
+    $!screen.take-keys-until-quit;
+}
+
+#| the hits in the results pane, hints in the preview, and the keys on the results
+method !fill-panes {
+    $!preview.show-welcome(JMP::UI::Help.welcome-lines);
+    self!put-hits($!screen.results-pane);
+    $!screen.results-pane.select-first;
+    $!screen.focus-on-results;
+    self!restore-chrome;
+}
+
+#| the routine that finds hits for a verb, if that verb is on offer
+method !finder-for (Str $verb) {
+    my %finders = in => $!searcher, on => $!outputer, to => $!locater;
+    return %finders{$verb};
+}
+
+#| the verbs on offer, in the order the footer and the help list them
+method !verbs-on-offer {
+    return <in on to>.grep({ self!finder-for($_).defined }).List;
+}
+
+#| jmp in: search for what was typed and show what is found
+method load-search-results (Str $terms, $results-pane) {
+    return self!load-results('in', $terms, $results-pane);
+}
+
+#| jmp on: run the command that was typed and show what it prints
+method load-command-output (Str $command, $results-pane) {
+    return self!load-results('on', $command, $results-pane);
+}
+
+#| jmp to: locate the file that was typed and show where it is found
+method load-locate-results (Str $filename, $results-pane) {
+    return self!load-results('to', $filename, $results-pane);
+}
+
+#| find hits for what was typed and show them. False when the verb is not
+#| on offer, or nothing was typed.
+method !load-results (Str $verb, Str $typed, $results-pane) {
+    my $finder = self!finder-for($verb);
+    return False unless $finder.defined;
+
+    my $text = $typed.trim;
+    return False unless $text;
+
+    $!title = phrase('command.' ~ $verb, :$text);
+    my @found = $finder.($text);
+    self!show-hits($results-pane, @found);
+    return True;
+}
+
+#| put these hits in the results pane in place of what was there
+method !show-hits ($results-pane, @hits) {
+    @!hits = @hits;
+    $results-pane.clear;
+    self!put-hits($results-pane);
+    $results-pane.put(phrase('results.none')) unless @!hits.elems;
+    $results-pane.select-first;
+}
+
+#| a line in the results pane for each hit, which knows which hit it is
+method !put-hits ($results-pane) {
+    for @!hits.kv -> $index, $hit {
+        my %meta = hit-index => $index;
+        $results-pane.put($hit.render, :%meta);
     }
+}
 
-    #| results pane rows and preview pane rows for a terminal of $total-height rows:
-    #| results take 35% of the terminal, and each pane keeps at least one row
-    method pane-heights (Int $total-height) {
-        # the frame spends rows on borders, dividers, the title and the footer
-        my $content-rows = $total-height - 8;
-        return (1, 1) if $content-rows < 2;
+#| the footer's key hints, one for each thing the interface can do
+method footer-actions-text {
+    return $!footer.actions-text(self!verbs-on-offer);
+}
 
-        my $results-height = ($total-height * 35) div 100;
-        $results-height = 1 if $results-height < 1;
-        $results-height = $content-rows - 1 if $results-height > $content-rows - 1;
+#| the footer's cursor counter: `current/total` for the pane that has the
+#| keys. In the preview it counts the lines loaded, not the lines of the file.
+method cursor-position-text (
+    Str :$focus          = self!focus-name,
+    Int :$selected-index = self!results-index,
+    Int :$preview-index  = self!preview-index,
+    Int :$preview-count  = self!preview-count,
+) {
+    return $!footer.position-text($preview-index, $preview-count) if $focus eq 'preview';
+    return $!footer.position-text($selected-index, @!hits.elems);
+}
 
-        my $preview-height = $content-rows - $results-height;
-        $preview-height = 1 if $preview-height < 1;
+#| which pane has the keys
+method !focus-name {
+    return $!screen.preview-has-the-keys ?? 'preview' !! 'results';
+}
 
-        return ($results-height, $preview-height);
+method !results-index {
+    return 0 unless $!screen.is-open;
+    return $!screen.results-pane.current-line-index // 0;
+}
+
+method !preview-index { $!preview.defined ?? $!preview.cursor-index !! 0 }
+method !preview-count { $!preview.defined ?? $!preview.line-count   !! 0 }
+
+#| the footer line: the cursor counter, the key hints and the version
+method !show-footer {
+    return unless $!screen.is-open;
+
+    $!screen.show-footer($!footer.render-line(
+        self.cursor-position-text,
+        self.footer-actions-text,
+        $!footer.version-text,
+        $!screen.footer-width,
+    ));
+}
+
+#| the title line: what is being typed, or else the jmp on show
+method !show-title {
+    return unless $!screen.is-open;
+    $!screen.show-title($!prompt.is-open ?? $!prompt.line !! $!title);
+}
+
+#| write the title and the footer again, after something has drawn over them
+method !restore-chrome {
+    return unless $!screen.is-open;
+
+    self!show-title;
+    self!show-footer;
+    $!screen.redraw-chrome;
+}
+
+#| choosing a result previews its file; choosing a line of the preview
+#| opens the editor there. Left goes back the other way.
+method !wire-choosing {
+    my $results-pane = $!screen.results-pane;
+    my $preview-pane = $!screen.preview-pane;
+
+    self!when-chosen($results-pane, -> :%meta { self!preview-hit-at(+(%meta<hit-index> // 0)) });
+    self!when-chosen($preview-pane, -> :%meta { self!edit-at-line(+(%meta<line-number> // 1)) });
+
+    $results-pane.on-sync(name => 'jmp-help', action => -> { self!show-help });
+    $preview-pane.on-sync(name => 'jmp-help', action => -> { self!show-help });
+    $results-pane.on-sync(name => 'jmp-left', action => -> { $results-pane.page-up; self!show-footer });
+    $preview-pane.on-sync(name => 'jmp-left', action => -> { self!move-keys-to-results });
+}
+
+#| what a pane does when its line is chosen: by Enter, which Terminal::UI
+#| calls `select`, or by the Right arrow, which jmp binds to `jmp-select`
+method !when-chosen ($pane, &action) {
+    $pane.on-sync: select => &action;
+    $pane.on-sync(name => 'jmp-select', action => &action);
+}
+
+#| give the results pane the keys, and keep the footer's counter in step
+method !move-keys-to-results {
+    $!screen.focus-on-results;
+    self!show-footer;
+}
+
+#| give the preview pane the keys, and keep the footer's counter in step
+method !move-keys-to-preview {
+    $!screen.focus-on-preview;
+    self!show-footer;
+}
+
+#| the hit behind a results line, if it is a file that can be opened
+method !file-hit-at (Int $hit-index) {
+    my $hit = @!hits[$hit-index];
+    return unless $hit.defined;
+    return if $hit.isa('JMP::Memory::Command');                 # a remembered command is not a file
+
+    $hit.find-file-path if $hit.isa('JMP::File::HitLater');     # now is when its file is looked for
+    return unless $hit.file-exists;
+    return $hit;
+}
+
+#| show the chosen result in the preview pane, and move the keys there
+method !preview-hit-at (Int $hit-index) {
+    my $hit = self!file-hit-at($hit-index);
+
+    if $hit { $!preview.show-hit($hit) }
+    else    { $!preview.show-nothing   }
+
+    self!move-keys-to-preview;
+}
+
+#| open the editor at a line of the file on show, then put the interface back
+method !edit-at-line (Int $line-number) {
+    $!preview.line-number = $line-number;
+    return if $!is-editing;
+    return unless $!preview.hit;
+
+    $!is-editing = True;
+    $!editor.edit($!title, $!preview.hit-under-cursor);
+    $!screen.redraw-everything;
+    $!screen.focus-on-preview;
+    self!restore-chrome;
+    $!is-editing = False;
+}
+
+#| show the help in the preview pane
+method !show-help {
+    $!preview.show-help(JMP::UI::Help.help-lines(self!verbs-on-offer));
+    $!screen.focus-on-preview;
+    self!restore-chrome;
+}
+
+#| a move of the cursor, in either pane, brings the footer's counter up to date
+method !wire-cursor-counter {
+    self!count-after-moves-in($!screen.results-pane);
+    self!count-after-moves-in($!screen.preview-pane);
+}
+
+#| each move runs Terminal::UI's own action, then shows the footer again
+method !count-after-moves-in ($pane) {
+    for CURSOR-MOVES -> $move {
+        $pane.on-sync(name => $move, action => -> { $pane."$move"(); self!show-footer });
     }
+}
 
-    #| which pane the cursor counter follows
-    method !focus-name {
-        return 'results' unless $!ui.defined && $!preview-pane.defined;
-        my $focused = try $!ui.focused;
-        return $focused.defined && $focused === $!preview-pane ?? 'preview' !! 'results';
+#| while a line is being typed, every key goes to the prompt
+method !wire-typing {
+    $!screen.results-pane.on-sync: input => -> $key { self!typed($key) };
+}
+
+method !typed ($key) {
+    given $key {
+        when 'Enter'           { self!run-what-was-typed }
+        when 'Esc'             { self!stop-typing        }
+        when 'Delete' | "\x08" { self!rub-out            }
+        default                { self!type($key)         }
     }
-
-    method !results-index { $!results-pane.defined ?? ($!results-pane.current-line-index // 0) !! 0 }
-    method !preview-index { $!preview-pane.defined ?? ($!preview-pane.current-line-index // 0) !! 0 }
-    method !preview-count { $!preview-pane.defined ?? $!preview-pane.lines.elems !! 0 }
-
-    #| the footer's cursor counter: `current/total` for the focused pane, 1-based,
-    #| relative to the loaded preview window rather than the file
-    method cursor-position-text (
-        Str :$focus          = self!focus-name,
-        Int :$selected-index = self!results-index,
-        Int :$preview-index  = self!preview-index,
-        Int :$preview-count  = self!preview-count,
-    ) {
-        my ($current, $total);
-
-        if $focus eq 'preview' {
-            $total   = $preview-count;
-            $current = $preview-index + 1;
-        }
-        else {
-            $total   = @!hits.elems;
-            $current = $selected-index + 1;
-        }
-
-        return '0/0' if $total < 1;
-        $current = 1      if $current < 1;
-        $current = $total if $current > $total;
-        return "$current/$total";
-    }
-
-    method !fit-to-width (Str $text, Int $width) {
-        return $text.substr(0, $width) if $text.chars > $width;
-        return $text ~ (' ' x ($width - $text.chars));
-    }
-
-    #| lay out the footer in three zones: the counter at the left, the actions
-    #| centred in the middle, the version at the right. The actions go first
-    #| when space runs short; then only the version remains.
-    method render-footer-line (Str $left, Str $actions, Str $version, Int $width) {
-        my $left-width    = $left.chars;
-        my $version-width = $version.chars;
-
-        # not even room for counter, a space and the version: version only
-        if $left-width + 1 + $version-width > $width {
-            return self!fit-to-width($version, $width);
-        }
-
-        my $middle-width = $width - $left-width - $version-width - 2;
-
-        # no room for actions: the slack sits between counter and version
-        if $middle-width <= 0 {
-            my $gap = $width - $left-width - $version-width;
-            return $left ~ (' ' x $gap) ~ $version;
-        }
-
-        my $clipped = $actions.chars > $middle-width ?? $actions.substr(0, $middle-width) !! $actions;
-        my $total-padding = $middle-width - $clipped.chars;
-        my $padding-left  = $total-padding div 2;
-        my $padding-right = $total-padding - $padding-left;
-
-        return $left ~ ' ' ~ (' ' x $padding-left) ~ $clipped ~ (' ' x $padding-right) ~ ' ' ~ $version;
-    }
-
-    method !render-footer {
-        return unless $!footer-pane;
-
-        my $line = self.render-footer-line(
-            self.cursor-position-text,
-            $!footer-text,
-            self.version-text,
-            $!footer-pane.width.Int,
-        );
-
-        $!footer-pane.update($line, line => 0);
-    }
-
-    method !green-cursor {
-        return "\e[32m▌\e[0m";
-    }
-
-    method !render-title-line (Str $text) {
-        return unless $!title-pane;
-
-        $!title-pane.update($text, line => 0);
-    }
-
-    #| the buffer being typed into for the current input context
-    method !current-buffer {
-        return $!output-buffer if $!input-context eq 'output';
-        return $!locate-buffer if $!input-context eq 'locate';
-        return $!search-buffer;
-    }
-
-    method !set-current-buffer (Str $value) {
-        if    $!input-context eq 'output' { $!output-buffer = $value }
-        elsif $!input-context eq 'locate' { $!locate-buffer = $value }
-        else                              { $!search-buffer = $value }
-    }
-
-    method !clear-buffers {
-        $!search-buffer = '';
-        $!output-buffer = '';
-        $!locate-buffer = '';
-    }
-
-    #| the title line while typing: `jmp in|on|to <text>` with a cursor
-    method !render-prompt {
-        return unless $!title-pane;
-
-        my $verb = $!input-context eq 'output' ?? 'on'
-                !! $!input-context eq 'locate' ?? 'to'
-                !!                                'in';
-        self!render-title-line("jmp $verb " ~ self!current-buffer ~ self!green-cursor);
-    }
-
-    method !restore-chrome (Terminal::UI $ui) {
-        return unless $!title-pane && $!footer-pane;
-
-        if $!input-context {
-            self!render-prompt;
-        }
-        else {
-            self!render-title-line($!title);
-        }
-
-        self!render-footer;
-        $!title-pane.redraw;
-        $!footer-pane.redraw;
-        $ui.refresh;
-    }
-
-    #| move focus to a pane and keep the footer's counter in step
-    method !focus-pane (Terminal::UI $ui, Int $pane) {
-        $ui.focus(:$pane);
-        self!render-footer;
-    }
-
-    method !show-help-in-preview (Terminal::UI $ui, Terminal::UI::Pane $preview) {
-        $!preview-hit = Nil;
-        $preview.clear;
-
-        my @lines = (
-            'jmp help',
-            '',
-            'Use arrow keys to move between results and preview, then open what is selected.',
-            '',
-            'Right / Enter  Open selected result or preview line',
-            'Left           Return focus from preview to results',
-            'Up / Down      Move selection',
-            'PageUp / l     Page through content',
-            'i              Search in files (jmp in ...)',
-            'o              Jump on files in command output (jmp on ...)',
-            't              Locate a file on the filesystem (jmp to ...)',
-            'q / x          Quit jmp',
-            'h / ?          Show this help',
-        );
-
-        unless $!searcher.defined {
-            @lines = @lines.grep(* !~~ /^ 'i' \s/);
-        }
-
-        unless $!outputer.defined {
-            @lines = @lines.grep(* !~~ /^ 'o' \s/);
-        }
-
-        unless $!locater.defined {
-            @lines = @lines.grep(* !~~ /^ 't' \s/);
-        }
-
-        for @lines -> $line {
-            $preview.put($line, wrap => 'word');
-        }
-
-        $preview.select-first;
-        $ui.focus(pane => 2);
-        self!restore-chrome($ui);
-    }
-
-    method !load-results-into-pane ($results, @new-hits) {
-        @!hits = @new-hits;
-        $results.clear;
-
-        if @!hits.elems {
-            for @!hits.kv -> $index, $hit {
-                my %meta = hit-index => $index;
-                $results.put($hit.render, :%meta);
-            }
-            $results.select-first;
-            return;
-        }
-
-        $results.put('(no output lines)');
-        $results.select-first;
-    }
-
-    method load-search-results (Str $terms, $results) {
-        return False unless $!searcher.defined;
-
-        my $trimmed = $terms.trim;
-        return False unless $trimmed;
-
-        $!title = 'jmp in ' ~ $trimmed;
-        my @new-hits = $!searcher.($trimmed);
-        self!load-results-into-pane($results, @new-hits);
-        return True;
-    }
-
-    method load-command-output (Str $command, $results) {
-        return False unless $!outputer.defined;
-
-        my $trimmed = $command.trim;
-        return False unless $trimmed;
-
-        $!title = 'jmp on ' ~ $trimmed;
-        my @new-hits = $!outputer.($trimmed);
-        self!load-results-into-pane($results, @new-hits);
-        return True;
-    }
-
-    method load-locate-results (Str $filename, $results) {
-        return False unless $!locater.defined;
-
-        my $trimmed = $filename.trim;
-        return False unless $trimmed;
-
-        $!title = 'jmp to ' ~ $trimmed;
-        my @new-hits = $!locater.($trimmed);
-        self!load-results-into-pane($results, @new-hits);
-        return True;
-    }
-
-    method !shutdown-cleanly (Terminal::UI $ui) {
-        return if $!shutdown-done;
-
-        $!shutdown-done = True;
-        $ui.shutdown;
-        # Leave terminal in a clean prompt state: column 1, cleared line.
-        print "\r\e[2K";
-        $*OUT.flush;
-    }
-
-    method clamp-preview-line (Int $requested-line, Int $max-line) {
-        return 1 if $max-line < 1;
-        return 1 if $requested-line < 1;
-        return $max-line if $requested-line > $max-line;
-        return $requested-line;
-    }
-
-    method preview-window (Int $max-line, Int $target-line, Int $window-size = 400) {
-        return (1, 1) if $max-line < 1;
-
-        my $safe-target = self.clamp-preview-line($target-line, $max-line);
-        my $window = $window-size < 1 ?? 1 !! $window-size;
-
-        return (1, $max-line) if $max-line <= $window;
-
-        my $half = $window div 2;
-        my $start = $safe-target - $half;
-        my $end = $start + $window - 1;
-
-        if $start < 1 {
-            $start = 1;
-            $end = $window;
-        }
-
-        if $end > $max-line {
-            $end = $max-line;
-            $start = $end - $window + 1;
-        }
-
-        return ($start, $end);
-    }
-
-    method !resolve-editable-hit (Int $hit-index) {
-        my $hit = @!hits[$hit-index] // return;
-
-        # command history entries are not editable files
-        return if $hit.isa('JMP::Memory::Command');
-
-        if $hit.isa('JMP::File::HitLater') {
-            $hit.find-file-path;
-        }
-
-        return unless $hit.file-exists;
-        return $hit;
-    }
-
-    method !preview-selected-hit (Terminal::UI $ui, Terminal::UI::Pane $preview, Int $hit-index) {
-        my $hit = self!resolve-editable-hit($hit-index);
-
-        $preview.clear;
-
-        unless $hit {
-            $preview.put('No preview available for this entry.');
-            $preview.select-first;
-            self!focus-pane($ui, 2);
-            return;
-        }
-
-        $!preview-hit = $hit;
-
-        my $file = $hit.absolute-path;
-        # Slurp eagerly so the file handle is released before preview rendering.
-        my @lines = $file.IO.slurp(:enc('utf8-c8')).lines;
-
-        if @lines.elems == 0 {
-            # an empty file previews as one empty line
-            $preview.put('', meta => { line-number => 1 });
-            $preview.select-first;
-            $!preview-line-number = 1;
-            self!focus-pane($ui, 2);
-            return;
-        }
-
-        my ($start, $end) = self.preview-window(@lines.elems.Int, $hit.line-number.Int);
-
-        # the preview shows the lines themselves, without line numbers.
-        # :!scroll-ok appends each line without scrolling the pane, so loading
-        # a window costs one redraw at select time instead of one terminal
-        # scroll per line (which showed as the preview crawling to its line).
-        for ($start - 1) .. ($end - 1) -> $index {
-            my %meta = line-number => $index + 1;
-            $preview.put(@lines[$index], :%meta, :!scroll-ok);
-        }
-
-        my $target-line = self.clamp-preview-line($hit.line-number.Int, @lines.elems.Int);
-        $preview.select($target-line - $start);
-        $!preview-line-number = $target-line;
-
-        self!focus-pane($ui, 2);
-    }
-
-    method !edit-preview-selection (Terminal::UI $ui) {
-        return if $!editing-preview;
-        return unless $!preview-hit;
-
-        my $line-number = $!preview-line-number // $!preview-hit.line-number // 1;
-
-        my $hit = JMP::File::Hit.new(
-            relative-path => $!preview-hit.relative-path,
-            absolute-path => $!preview-hit.absolute-path,
-            :$line-number,
-        );
-
-        $!editing-preview = True;
-        $!editor.edit($!title, $hit);
-        $ui.refresh(:hard);
-        $ui.focus(pane => 2);
-        self!restore-chrome($ui);
-        $!editing-preview = False;
-    }
-
-    #| pane heights for Terminal::UI: title, results, preview, footer.
-    #| $available is the frame's content rows; the frame itself spends six more
-    #| (two borders, four divider rows) so the terminal has $available + 6 rows.
-    method !frame-heights (Int $available) {
-        my $rows = $available + 6;
-        my ($results-height, $preview-height) = self.pane-heights($rows);
-        my $chrome = 2;                                  # title and footer
-        $results-height = 1 if $results-height < 1;
-        $results-height = $available - $chrome - 1 if $results-height > $available - $chrome - 1;
-        $results-height = 1 if $results-height < 1;
-        $preview-height = $available - $chrome - $results-height;
-        $preview-height = 1 if $preview-height < 1;
-        return [1, $results-height, $preview-height, 1];
-    }
-
-    method display {
-
-        my $ui = Terminal::UI.new;
-        $!ui = $ui;
-        $!shutdown-done = False;
-        my $quit-token = 'JMP_UI_IMMEDIATE_QUIT';
-
-        # 1-row title and footer; results take 35% of the terminal; preview takes the rest.
-        # Built by hand rather than with setup(heights => &callback): Rakudo 2026.07
-        # reads Terminal::UI's `Callable :&heights!` candidate as Callable[Callable],
-        # so no callback ever dispatches to it and the UI died before drawing.
-        # `fr => 1` gives the preview pane a height computer, so it still follows a resize.
-        my $frame = $ui.add-screen.add-frame;
-        $frame.number-of-dividers = 3;                   # four panes
-        my ($title-height, $results-height, $, $footer-height) = self!frame-heights($frame.available-rows.Int);
-        $frame.add-panes(heights => [$title-height, $results-height, fr => 1, $footer-height]);
-        $ui.refresh;
-
-        my ($title, $results, $preview, $footer) = $ui.panes;
-        $!results-pane = $results;
-        $!preview-pane = $preview;
-
-        # Title and footer are display-only: prevent focus and disable scrolling.
-        $title.selectable  = False;
-        $title.auto-scroll = False;
-        $footer.selectable  = False;
-        $footer.auto-scroll = False;
-
-        # Display help text in preview pane
-        $preview.put('Press Right Arrow on a result to preview the file here.');
-        $preview.put('Press Right Arrow again in this pane to open the editor.');
-        $preview.put('Press [i] to search in files for keywords.');
-        $preview.put('Press [o] to run a command and jump on its output.');
-        $preview.put('Press [t] to locate a file on the filesystem.');
-
-        # Display key hints in footer pane.
-        $!footer-text = self.footer-actions-text;
-        $!title-pane  = $title;
-        $!footer-pane = $footer;
-
-        # Display search results in results pane
-        for @!hits.kv -> $index, $hit {
-            my %meta = hit-index => $index;
-            $results.put($hit.render, :%meta);
-        }
-
-        $results.select-first;
-        $ui.focus(pane => 1);
-        self!restore-chrome($ui);
-
-        my &select-results = -> :%meta {
-            self!preview-selected-hit($ui, $preview, +(%meta<hit-index> // 0));
-        };
-        $results.on-sync: select => &select-results;
-        $results.on-sync(name => 'jmp-select', action => &select-results);
-
-        my &select-preview = -> :%meta {
-            $!preview-line-number = +(%meta<line-number> // 1);
-            self!edit-preview-selection($ui);
-        };
-        $preview.on-sync: select => &select-preview;
-        $preview.on-sync(name => 'jmp-select', action => &select-preview);
-        my &show-help = -> {
-            self!show-help-in-preview($ui, $preview);
-        };
-        $results.on-sync(name => 'jmp-help', action => &show-help);
-        $preview.on-sync(name => 'jmp-help', action => &show-help);
-        $results.on-sync(name => 'jmp-left', action => -> { $results.page-up; self!render-footer; });
-        $preview.on-sync(name => 'jmp-left', action => -> { self!focus-pane($ui, 1); });
-
-        # Moving the selection runs Terminal::UI's own action, then updates the counter.
-        for $results, $preview -> $pane {
-            for <select-up select-down select-up_10 select-down_10 page-up page-down select-first select-last> -> $name {
-                $pane.on-sync(name => $name, action => -> { $pane."$name"(); self!render-footer; });
-            }
-        }
-
-        # [i]n, [o]n and [t]o: accumulate typed chars in input mode, run on Enter
-        $results.on-sync: input => -> $arg {
-            given $arg {
-                when 'Enter' {
-                    $ui.mode = 'command';
-                    my $updated = False;
-
-                    if $!input-context eq 'search' {
-                        $updated = self.load-search-results($!search-buffer, $results);
-                    }
-                    elsif $!input-context eq 'output' {
-                        $updated = self.load-command-output($!output-buffer, $results);
-                    }
-                    elsif $!input-context eq 'locate' {
-                        $updated = self.load-locate-results($!locate-buffer, $results);
-                    }
-
-                    self!clear-buffers;
-                    $!input-context = '';
-
-                    if $updated {
-                        $ui.refresh(:hard);
-                        self!restore-chrome($ui);
-                    }
-                    else {
-                        self!render-title-line($!title);
-                    }
-                }
-                when 'Esc' {
-                    $ui.mode = 'command';
-                    self!clear-buffers;
-                    $!input-context = '';
-                    self!render-title-line($!title);
-                }
-                when 'Delete' | "\x08" {
-                    my $buffer = self!current-buffer;
-                    self!set-current-buffer($buffer.chars > 0 ?? $buffer.substr(0, $buffer.chars - 1) !! '');
-                    self!render-prompt;
-                }
-                default {
-                    if $arg.chars == 1 {
-                        self!set-current-buffer(self!current-buffer ~ $arg);
-                        self!render-prompt;
-                    }
-                }
-            }
-        };
-
-        # Keep explicit JMP keybindings.
-        # Right arrow and Enter select; left arrow goes back from preview; l pages down.
-        # Terminal::UI key names are Right/Left; keep CursorRight/CursorLeft for compatibility.
-        $ui.bind('pane', Right => 'jmp-select', CursorRight => 'jmp-select', l => 'page-down', h => 'jmp-help');
-        $ui.bind('pane', Left => 'jmp-left', CursorLeft => 'jmp-left', PageUp => 'page-up', Enter => 'select');
-        # Keep one real 'quit' action mapped so Terminal::UI interact() can resolve done key.
-        # q/x use a synchronous immediate quit path.
-        # Esc is context-sensitive: preview pane -> results pane, results pane -> quit.
-        $ui.bind('?' => 'jmp-help', Q => 'quit', q => 'jmp-quit', x => 'jmp-quit', X => 'jmp-quit', Esc => 'jmp-escape');
-        $ui.on-sync(|{
-            'jmp-help' => -> {
-                self!show-help-in-preview($ui, $preview);
-            },
-            'jmp-quit' => -> {
-                self!shutdown-cleanly($ui);
-                die $quit-token;
-            },
-            'jmp-escape' => -> {
-                if $ui.focused === $preview {
-                    self!focus-pane($ui, 1);
-                    return;
-                }
-
-                self!shutdown-cleanly($ui);
-                die $quit-token;
-            }
-        });
-
-        # entering input mode for a context: focus the results and show the prompt
-        my &start-input = -> Str $context {
-            $ui.focus(pane => 1);
-            self!clear-buffers;
-            $!input-context = $context;
-            self!render-prompt;
-            $ui.mode = 'input';
-        };
-
-        if $!searcher.defined {
-            $ui.bind(i => 'new-search');
-            $ui.on-sync(|{ 'new-search' => -> { start-input('search') } });
-        }
-
-        if $!outputer.defined {
-            $ui.bind(o => 'new-output');
-            $ui.on-sync(|{ 'new-output' => -> { start-input('output') } });
-        }
-
-        if $!locater.defined {
-            $ui.bind(t => 'new-locate');
-            $ui.on-sync(|{ 'new-locate' => -> { start-input('locate') } });
-        }
-
-        try {
-            $ui.interact;
-            CATCH {
-                default {
-                    if .message ne $quit-token {
-                        self!shutdown-cleanly($ui);
-                        .rethrow;
-                    }
-                }
-            }
-        }
-
-        self!shutdown-cleanly($ui);
-    }
+}
+
+#| start typing a line for a verb: the keys go to the results pane, which
+#| takes them as text until Enter or Esc
+method !start-typing (Str $verb) {
+    $!screen.focus-on-results;
+    $!prompt.open($verb);
+    self!show-title;
+    $!screen.take-keys-as-text;
+}
+
+#| Enter: find hits for the line and show them
+method !run-what-was-typed {
+    $!screen.take-keys-as-commands;
+    my $found = self!load-results($!prompt.verb, $!prompt.text, $!screen.results-pane);
+    $!prompt.close;
+
+    return self!show-title unless $found;
+
+    $!screen.redraw-everything;
+    self!restore-chrome;
+}
+
+#| Esc: forget the line
+method !stop-typing {
+    $!screen.take-keys-as-commands;
+    $!prompt.close;
+    self!show-title;
+}
+
+method !rub-out {
+    $!prompt.rub-out;
+    self!show-title;
+}
+
+method !type ($key) {
+    return unless $key.chars == 1;          # a named key, such as an arrow, types nothing
+    $!prompt.type($key);
+    self!show-title;
+}
+
+#| say which key does what, and what each of jmp's own actions is
+method !wire-keys {
+    self!bind-keys;
+
+    $!screen.terminal.on-sync(|{
+        'jmp-help'   => -> { self!show-help    },
+        'jmp-quit'   => -> { $!screen.quit     },
+        'jmp-escape' => -> { self!step-back    },
+    });
+
+    self!offer($_) for self!verbs-on-offer;
+}
+
+#| Right and Enter choose; Left goes back from the preview; l pages down.
+#| Terminal::UI names the arrows Right and Left: CursorRight and CursorLeft
+#| are kept for older versions of it.
+method !bind-keys {
+    my $terminal = $!screen.terminal;
+
+    # keys that act on whichever pane has them
+    $terminal.bind('pane',
+        Right       => 'jmp-select',
+        CursorRight => 'jmp-select',
+        Enter       => 'select',
+        Left        => 'jmp-left',
+        CursorLeft  => 'jmp-left',
+        PageUp      => 'page-up',
+        l           => 'page-down',
+        h           => 'jmp-help',
+    );
+
+    # One key stays on Terminal::UI's own `quit`, so its key loop knows
+    # which key ends it. q and x leave at once, by jmp's own action. Esc
+    # depends on where the keys are: see step-back.
+    $terminal.bind(
+        '?' => 'jmp-help',
+        Q   => 'quit',
+        q   => 'jmp-quit',
+        x   => 'jmp-quit',
+        X   => 'jmp-quit',
+        Esc => 'jmp-escape',
+    );
+}
+
+#| a verb on offer has its first letter as its key: i, o or t starts a
+#| line being typed for it
+method !offer (Str $verb) {
+    my $action = 'jmp-' ~ $verb;
+    my %key    = $verb.substr(0, 1) => $action;
+    my %start  = $action => -> { self!start-typing($verb) };
+
+    $!screen.terminal.bind(|%key);
+    $!screen.terminal.on-sync(|%start);
+}
+
+#| Esc steps back: from the preview to the results, and from the results out of jmp
+method !step-back {
+    return $!screen.quit unless $!screen.preview-has-the-keys;
+    self!move-keys-to-results;
 }

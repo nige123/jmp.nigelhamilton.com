@@ -1,69 +1,62 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 
 use JSON::Tiny;
 use JMP::Memory::Command;
 use JMP::Memory::Hit;
+use JMP::Settings;
 
-# keep a file-based record of the searches and jmps
-class JMP::Memory {
+#| Remembers every jmp in a file in the person's home: the command that led
+#| there and the place chosen, most recent first.
+unit class JMP::Memory;
 
-    has $.max-entries = 500;  # keep a record of the last 500 jmps
-    has $!file;
-    has @!latest-jmps;         
+has $.max-entries = JMP::Settings::HISTORY-CAP;
+has $!file;
+has @!latest-jmps;
 
-    #| get a list of the most recent JMP::File::Hits
-    method get-recent-jmps ($last-n-jmps) {
-        # return a list of JMP::File::Hits 
-        my @recent-jmps;
-        for @!latest-jmps.head($last-n-jmps) -> %hit {
-            my $hit = %hit<jmp-command>:exists  
-                    ?? JMP::Memory::Command.new(|%hit)
-                    !! JMP::Memory::Hit.new(|%hit);
-            @recent-jmps.push($hit);
-        }
-        return @recent-jmps;
-    }
-
-    #| write the memory file 
-    method save ($jmp-command, $hit) {
-
-        # for each incoming hit - we record two entries - the jmp command
-        my %jmp-record = %( 
-            current-directory   =>  $*CWD.path,
-            jmp-command         =>  $jmp-command, 
-        );
-
-        # and the selected destination
-        my %hit-record = %( 
-            line-number         =>  $hit.line-number,
-            relative-path       =>  $hit.relative-path,
-            absolute-path       =>  $hit.absolute-path,
-            matching-text       =>  $hit.matching-text,
-        );
-
-        @!latest-jmps.unshift(%hit-record);
-        @!latest-jmps.unshift(%jmp-record);
-
-        my @hits = @!latest-jmps;
-
-        @!latest-jmps = @hits.head($!max-entries);    
-
-        # dump to disk
-        $!file.IO.spurt(to-json(@!latest-jmps));        
-    }
-
-    submethod TWEAK {
-
-        $!file = $*HOME.add('.jmp.hist').path;
-        return unless $!file.IO.e;
-        return without my $history = from-json($!file.IO.slurp);
-        @!latest-jmps = $history.List;
-     
-    }
+#| the most recent entries, each as the kind of thing it remembers
+method get-recent-jmps ($last-n-jmps) {
+    return @!latest-jmps.head($last-n-jmps).map({ self!entry-from($_) }).Array;
 }
 
-sub MAIN {
-    
-    my $m = JMP::Memory.new;
-    $m.get-recent-jmps(100);
+#| a remembered command or a remembered place, from its record in the file
+method !entry-from (%record) {
+    return JMP::Memory::Command.new(|%record) if %record<jmp-command>:exists;
+    return JMP::Memory::Hit.new(|%record);
+}
 
+#| remember a jmp as two entries: the command that led there, then the place chosen
+method save ($jmp-command, $hit) {
+    my %command = %(
+        current-directory => $*CWD.path,
+        jmp-command       => $jmp-command,
+    );
+
+    my %place = %(
+        line-number   => $hit.line-number,
+        relative-path => $hit.relative-path,
+        absolute-path => $hit.absolute-path,
+        matching-text => $hit.matching-text,
+    );
+
+    @!latest-jmps.unshift(%place);
+    @!latest-jmps.unshift(%command);
+    self!forget-the-oldest;
+
+    $!file.IO.spurt(to-json(@!latest-jmps));
+}
+
+#| keep only as many entries as the history holds
+method !forget-the-oldest {
+    my @everything = @!latest-jmps;     # a copy, so the list is not cut while it is read
+    @!latest-jmps  = @everything.head($!max-entries);
+}
+
+submethod TWEAK {
+    $!file = $*HOME.add(JMP::Settings::HISTORY-FILE-NAME).path;
+    return unless $!file.IO.e;
+
+    my $history = from-json($!file.IO.slurp);
+    return unless $history.defined;
+
+    @!latest-jmps = $history.List;
 }

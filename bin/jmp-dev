@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 set -euo pipefail
 
 # Always run jmp from this workspace source tree.

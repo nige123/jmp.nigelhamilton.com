@@ -1,7 +1,9 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
+
 use v6;
 use Test;
 
-plan 12;
+plan 22;
 
 use-ok('JMP');
 # Raku++ runs an imported MAIN inside use-ok's EVAL, which would start the UI
@@ -21,6 +23,14 @@ use-ok('JMP::Memory::Hit');
 use-ok('JMP::Memory::Command');
 use-ok('JMP::Template');
 use-ok('JMP::UI');
-
-
+use-ok('JMP::UI::Footer');
+use-ok('JMP::UI::Help');
+use-ok('JMP::UI::Layout');
+use-ok('JMP::UI::Preview');
+use-ok('JMP::UI::Prompt');
+use-ok('JMP::UI::Screen');
+use-ok('JMP::Config::Defaults');
+use-ok('JMP::Settings');
+use-ok('JMP::Words');
+use-ok('JMP::Words::English');
 

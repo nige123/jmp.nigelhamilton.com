@@ -1,3 +1,5 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
+
 use v6;
 use lib 'lib';
 

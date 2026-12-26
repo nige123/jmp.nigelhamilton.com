@@ -1,3 +1,5 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
+
 use v6;
 use lib 'lib';
 
@@ -30,7 +32,7 @@ my $ui-without-output = JMP::UI.new(
 );
 
 ok(
-    !$ui-without-output.load-command-output('tail -n 10 /tmp/file.log', $pane),
+    not $ui-without-output.load-command-output('tail -n 10 /tmp/file.log', $pane),
     'load-command-output returns False when output callback is not defined'
 );
 
@@ -55,7 +57,7 @@ my $ui = JMP::UI.new(
 );
 
 ok(
-    !$ui.load-command-output('   ', $pane),
+    not $ui.load-command-output('   ', $pane),
     'load-command-output returns False for blank commands'
 );
 
@@ -83,6 +85,6 @@ is(
 );
 
 ok(
-    $ui.load-search-results('needle', $pane) && $seen-search eq 'needle',
+    ($ui.load-search-results('needle', $pane) and $seen-search eq 'needle'),
     'search path still works alongside output path'
 );

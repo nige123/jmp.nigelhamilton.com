@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # Build a standalone jmp with Raku++ (rakupp): fetch Terminal::UI, apply the
 # patches Raku++ 4.0.1 needs, install the dependencies into the Raku++ store
 # (~/.raku, shared with zef), then compile bin/jmp with --aot --standalone.

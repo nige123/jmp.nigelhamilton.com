@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 """Patch Terminal::UI 0.1.14 so it runs under Raku++ (rakupp).
 
 Usage: patch-terminal-ui.py <unpacked Terminal-UI source dir>

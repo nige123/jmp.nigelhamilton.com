@@ -1,11 +1,13 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
+
 use JMP::File::Hit;
 
-class JMP::Memory::Hit is JMP::File::Hit {
+#| A remembered place: the file and line a jmp ended at.
+unit class JMP::Memory::Hit is JMP::File::Hit;
 
-    method render {
-        return '    ' ~ self.relative-path ~ ' (' ~ self.line-number ~ ') ' ~ self.matching-text
-            if self.matching-text;
-        return '    ' ~ self.relative-path ~ ' (' ~ self.line-number ~ ')';
-    }
-
+#| how it reads in the results pane, set in under the command that led there
+method render {
+    my $place = '    ' ~ self.relative-path ~ ' (' ~ self.line-number ~ ')';
+    return $place unless self.matching-text;
+    return $place ~ ' ' ~ self.matching-text;
 }

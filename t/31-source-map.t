@@ -10,7 +10,7 @@ use Test;
 plan 3;
 
 # Where this repo's source lives.  Add a directory here when one appears.
-my @source-dirs = <lib bin rakupp>;
+my @source-dirs = <lib bin dev rakupp>;
 
 my $repo = $*PROGRAM.parent.parent;             # this file lives in t/
 my $map  = $repo.add('SOURCE-MAP.md');

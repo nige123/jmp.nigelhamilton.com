@@ -39,8 +39,8 @@ One line each: the one idea it holds.
 | Module | Holds |
 |---|---|
 | `bin/jmp` | the command: hands over to `JMP::CLI` |
-| `bin/jmp-dev` | runs jmp from this checkout, past any installed copy |
-| `bin/use-jmp-dev` | sourced into a shell, makes `jmp` mean `bin/jmp-dev` there |
+| `dev/jmp-dev` | runs jmp from this checkout, past any installed copy |
+| `dev/use-jmp-dev` | sourced into a shell, makes `jmp` mean `dev/jmp-dev` there |
 | `lib/JMP.rakumod` | the program as a whole: find places, show them, hand the chosen one to the editor |
 | `lib/JMP/CLI.rakumod` | which command was asked for, and what answers it |
 | `lib/JMP/Config.rakumod` | the person's own tools, read from `~/.jmp` |
@@ -75,6 +75,7 @@ What reads this repo from outside, and what must not move without telling its re
 - `~/.jmp` is the person's own file. Its keys (`editor.command.template`, `find.command.template`, `locate.command.template`, `browser.command.template`) and its `[-slots-]` are read from files people already have: a key or a slot is never renamed.
 - `~/.jmp.hist` is read back by every later jmp, and by go-jmp: the names in its records (`jmp-command`, `current-directory`, `relative-path`, `absolute-path`, `line-number`, `matching-text`) do not move.
 - `META6.json` lists every module under `provides`: a module added, moved or removed changes its line there too, or zef will not install it.
+- zef installs every file in `bin/` as a Raku command. Only `bin/jmp` lives there: a shell script goes in `dev/`, or it lands on people's `PATH` as a command that cannot run.
 - `rakupp/Input.rakumod` is Terminal::UI's own file with one change, kept in that module's style. It is not jmp's code and does not follow jmp's.
 - `t/invariant-5.rakutest` protects the promise `editor-is-the-destination.jmp.nigelhamilton.com` in the `IZ4`. Its second line is the owner's review mark: an agent does not remove it, and a change to its assertions needs the owner's yes.
 - Scripts may call `jmp version`, `jmp help`, `jmp edit` and `jmp to <file> <line>`: their output, their errors on standard error and their exit codes are pinned by `t/22-version.t` and `t/30-cli-errors.t`.

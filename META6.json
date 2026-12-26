@@ -1,8 +1,8 @@
 {
     "perl"        : "6",
     "name"        : "jmp",
-    "version"     : "54",
-    "auth"        : "github:nige123",
+    "version"     : "55",
+    "auth"        : "zef:nige123",
     "description" : "search files and jump to matching lines in your favourite text editor",
     "license"     : "Artistic-2.0",
     "depends"     : [ "Terminal::UI", "JSON::Tiny" ],

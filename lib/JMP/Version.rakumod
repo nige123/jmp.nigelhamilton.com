@@ -3,4 +3,4 @@
 #| The version of jmp: said by `jmp version` and in the footer.
 unit module JMP::Version;
 
-our constant VERSION = '54';
+our constant VERSION = '55';

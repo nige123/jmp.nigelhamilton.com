@@ -34,7 +34,7 @@ rakupp/build.sh            # installs the patched dependencies into ~/.raku, the
 build/jmp version
 ```
 
-The script fetches `Terminal::UI` and applies the patches in `rakupp/` that Raku++ needs (proven with 4.0.1 and 5.1.0) (see the comments in `rakupp/patch-terminal-ui.py`), installs the dependencies into the Raku++ store, and compiles with `--aot --standalone`. The Linux file links only libc and libm, and loads `libffi` at run time for the key reader. Raku++ does not cross-compile: build on each operating system you ship for.
+The script fetches `Terminal::UI` and applies the patches in `rakupp/` that Raku++ needs (proven with 4.0.1, 5.1.0 and 5.12.0) (see the comments in `rakupp/patch-terminal-ui.py`), installs the dependencies into the Raku++ store, and compiles with `--aot --standalone`. The Linux file links only libc and libm, and loads `libffi` at run time for the key reader. Raku++ does not cross-compile: build on each operating system you ship for.
 
 ## Requirements
 

@@ -38,7 +38,7 @@ sub notice-line (Str $path) {
 }
 
 my @files = <README.md CHANGES.md SOURCE-MAP.md>;
-for <lib bin rakupp t> -> $dir {
+for <lib bin dev rakupp t> -> $dir {
     @files.append(files-under($repo.add($dir)));
 }
 

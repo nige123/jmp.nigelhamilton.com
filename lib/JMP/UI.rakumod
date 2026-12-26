@@ -61,7 +61,11 @@ method !fill-panes {
 
 #| the routine that finds hits for a verb, if that verb is on offer
 method !finder-for (Str $verb) {
-    my %finders = in => $!searcher, on => $!outputer, to => $!locater;
+    my %finders = %(
+        in => $!searcher,
+        on => $!outputer,
+        to => $!locater,
+    );
     return %finders{$verb};
 }
 

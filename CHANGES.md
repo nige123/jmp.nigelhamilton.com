@@ -1,7 +1,35 @@
 <!-- Copyright Nige Ltd. Author: Nigel Hamilton. -->
 # Changes
 
-Date: 2026-03-28
+Date: 2026-12-26
+
+## Release 55 (2026-12-26)
+
+### Summary
+
+This release fixes two bugs in the interface and brings the Raku code into the 321 coding style. Apart from the two fixes, jmp behaves as it did in 54.
+
+### Highlights
+
+- Fixed `jmp in`: a matching line with colons and numbers of its own, such as the time `02:01:26` in a log, was split at the last `:number:`. Part of the text became the file's name, so the hit could not be previewed or opened. The first `:number:` now ends the file's name.
+- Fixed the preview: a result that is not a file shows "No preview available", but the preview still held the file shown before it, so choosing that line opened the earlier file at line 1. The earlier file is now forgotten.
+- `JMP::UI` was one 624-line module with a 190-line `display` routine. It now holds what the interface shows and what each key does; the screen, layout, footer, preview, prompt and help each have a module of their own under `JMP::UI`.
+- `JMP::Settings` holds every number jmp limits itself by, `JMP::Words` and `JMP::Words::English` hold every sentence it says, and `JMP::Config::Defaults` holds the config file a first run writes. The usage text, the errors and the first-run config are the same, byte for byte.
+- No routine is longer than a page or nests more than one level, conditions read as sentences, and every file starts with its copyright notice.
+- `SOURCE-MAP.md` says where to go to change a thing. `t/31-source-map.t` keeps it true and `t/32-copyright.t` keeps the notices true.
+- The distribution's `auth` is now `zef:nige123`, which the zef ecosystem behind raku.land requires; earlier releases were `github:nige123`.
+- The two shell scripts for running jmp from a checkout moved from `bin/` to `dev/` (`source dev/use-jmp-dev`). zef installs everything in `bin/` as a Raku command, so they were landing on people's `PATH` as `jmp-dev` and `use-jmp-dev`, which could not run.
+- Removed an editor backup and a swap file that had been committed, and an unused `MAIN` in `JMP::Memory`.
+- Bumped project version to `55` in code and metadata.
+
+### Validation Notes
+
+- `TERM=dumb prove -e "raku -Ilib" t/` passed under Rakudo 2026.09 (21 files, 207 tests).
+- `TERM=dumb prove -e "rakupp -Ilib" t/` passed under Raku++ 5.12.0 (one `use-ok` skipped, because Raku++ runs an imported MAIN inside `use-ok`).
+- `JMP_TEST_BIN=build/jmp prove -e "rakupp -Ilib" t/22-version.t t/30-cli-errors.t` passed against the compiled file, which also ran alone in an empty directory with only the system `PATH`.
+- `zef test .` passed in a clean export of the release, and `zef install .` put a working `jmp` in a scratch location.
+- To prove the restyling changed nothing, a scripted session of 26 keys was driven in a pseudo-terminal before and after it: results, preview, editing, help, `i`, `o`, `t` and quitting. Every screen, the editor's arguments and the history file were the same, under Rakudo and as the compiled file. `jmp help`, `jmp version` and the first-run `~/.jmp` were compared byte for byte.
+- Each bug fix has a test that failed before it, and each was driven in a pseudo-terminal against the release 54 binary and this one: 54 could not open the hit with a time in it and opened the earlier file from "No preview available"; 55 opens the hit at its line and opens nothing from "No preview available".
 
 ## Release 54 (2026-09-30)
 

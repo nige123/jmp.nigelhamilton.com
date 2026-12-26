@@ -89,8 +89,10 @@ method !show-an-empty-file {
     $!line-number = 1;
 }
 
-#| say there is nothing to preview for a result that is not a file
+#| say there is nothing to preview for a result that is not a file. The
+#| file shown before is forgotten, so choosing this line opens nothing.
 method show-nothing {
+    $!hit = Nil;
     $!pane.clear;
     $!pane.put(phrase('preview.none'));
     $!pane.select-first;

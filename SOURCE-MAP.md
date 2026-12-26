@@ -25,7 +25,7 @@ Keyed by what someone wants to change, in the words they would use.
 | which key does what | `lib/JMP/UI.rakumod` | `t/23-output-action.t`, `t/29-locate-action.t` | the footer hints and help in `lib/JMP/Words/English.rakumod`, `README.md` |
 | how the rows are shared between the panes | `lib/JMP/UI/Layout.rakumod` | `t/19-footer-pane.t` | |
 | the footer line | `lib/JMP/UI/Footer.rakumod` | `t/19-footer-pane.t` | |
-| what the preview shows, and how much of a file it loads | `lib/JMP/UI/Preview.rakumod` | `t/18-preview-pane.t`, `t/24-preview-window.t` | |
+| what the preview shows, and how much of a file it loads | `lib/JMP/UI/Preview.rakumod` | `t/18-preview-pane.t`, `t/24-preview-window.t`, `t/36-preview-forgets.t` | |
 | the line typed after `i`, `o` or `t` | `lib/JMP/UI/Prompt.rakumod` | `t/34-prompt.t` | |
 | which lines the help and the opening hints show | `lib/JMP/UI/Help.rakumod` | `t/35-help.t` | |
 | how the terminal is opened, drawn and given back | `lib/JMP/UI/Screen.rakumod` | none: drive jmp in a terminal | `rakupp/patch-terminal-ui.py` |

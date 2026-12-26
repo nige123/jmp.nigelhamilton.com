@@ -56,9 +56,11 @@ method find-in-files ($search-terms) {
 }
 
 #| the file, the line number and the text in a `file:line:text` line of a
-#| search tool's output; nothing for a line in any other shape
+#| search tool's output; nothing for a line in any other shape. The first
+#| `:number:` ends the file's name: the text after it may hold colons and
+#| numbers of its own, such as a time.
 method !file-line-and-text-in ($line) {
-    return unless $line ~~ /^ (.*) ':' (\d+) ':' (.*) $/;
+    return unless $line ~~ /^ (.*?) ':' (\d+) ':' (.*) $/;
     return (~$0, +$1, ~$2);
 }
 

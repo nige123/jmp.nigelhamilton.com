@@ -268,15 +268,19 @@ ok $t.title-bar.ends-with('2/6'), 'and jmp carries on';
 
 # ------------------------------------------- the jmps remembered: bare jmp
 
+# A remembered command is shown after the folder it was run in, and a
+# temporary folder can have a long name: these screens are wide enough for both.
+my constant WIDE = 240;
+
 search-with($preview, press('enter'), $quit);                   # the jmp to be remembered
-$t = jmp-with(keys($quit), :$home);
+$t = jmp-with(keys($quit), :$home, columns => WIDE);
 ok $t.results[0].ends-with('> jmp in fox'), 'bare jmp lists the jmps remembered: the command';
 ok $t.results[1].contains('fox.txt (17)'), 'and under it the place it led to';
 
 $t = jmp-with(keys(press('down', 'right'), $quit), :$home);
 ok $t.divider.ends-with('line 17 of 40 ──'), 'a remembered place previews at its line';
 
-$t = jmp-with(keys(press('right'), press('escape'), $quit), :$home);
+$t = jmp-with(keys(press('right'), press('escape'), $quit), :$home, columns => WIDE);
 my @offered = $t.screen-before(1).list;
 ok (@offered[0].contains('jmp in fox') and @offered[22].contains('Enter Search')), 'choosing a remembered command puts it in the title bar to run';
 ok $t.results[0].ends-with('> jmp in fox'), 'and runs nothing until Enter says so';

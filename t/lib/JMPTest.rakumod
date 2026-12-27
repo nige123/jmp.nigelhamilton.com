@@ -219,7 +219,9 @@ sub files-under (IO::Path $folder) is export {
 
 #| a folder of its own for a test's files
 sub scratch-folder (--> IO::Path) is export {
-    my $folder = $*TMPDIR.add('jmp-test-' ~ $*PID ~ '-' ~ (^1_000_000).pick);
+    # resolved, because the temporary folder can sit behind a link (macOS
+    # keeps /var in /private/var), and jmp names a file by where it really is
+    my $folder = $*TMPDIR.resolve.add('jmp-test-' ~ $*PID ~ '-' ~ (^1_000_000).pick);
     $folder.mkdir;
     return $folder;
 }

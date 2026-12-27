@@ -1,0 +1,162 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
+
+#| `jmp update`: jmp replaces its own file with the latest release's, and
+#| only once the new file is proven. The release here is a folder of files
+#| and each jmp a small script that says a version, so nothing is fetched
+#| from the network and no real jmp is touched.
+
+use v6;
+use lib 'lib';
+use lib 't/lib';
+
+use Test;
+use JMPTest;
+use JMP::Settings;
+use JMP::Update;
+use JMP::Update::Checksum;
+use JMP::Update::Release;
+use JMP::Version;
+
+plan 36;
+
+my constant CHECKSUM-ENDING = JMP::Settings::CHECKSUM-ENDING;
+my constant NEW-FILE-ENDING = JMP::Settings::NEW-FILE-ENDING;
+
+# --- versions
+
+ok  is-newer('2',    than => '1'),   'version 2 is newer than version 1';
+nok is-newer('1',    than => '1'),   'a version is not newer than itself';
+nok is-newer('1',    than => '2'),   'nor than a later one';
+ok  is-newer('1.10', than => '1.9'), 'the parts are numbers: 1.10 is newer than 1.9';
+ok  is-newer('1.1',  than => '1'),   'and 1.1 is newer than 1';
+
+# --- a release in a folder, and an jmp to update
+
+my $scratch = scratch-folder();
+my $name    = JMP::Update::Release.new.file-for-this-system;
+ok $name, 'a file is released for the system the tests run on';
+
+#| a script that stands in for a file of jmp: it says a version, as `jmp version` does
+sub stand-in-jmp (IO::Path $at, Str $version, Str :$says = 'echo') {
+    $at.spurt("#!/bin/sh\n$says \"jmp - version $version\"\n");
+    $at.chmod(0o755);
+    return $at;
+}
+
+#| a release that holds one file for this system, and its sha256 beside it
+sub release-of (Str $version, Str :$called, Str :$says = 'echo') {
+    my $folder = $scratch.add($called);
+    $folder.mkdir;
+    my $file = stand-in-jmp($folder.add($name), $version, :$says);
+    $folder.add($name ~ CHECKSUM-ENDING).spurt(sha256-of($file) ~ "  $name\n");
+    return JMP::Update::Release.new(from => 'file://' ~ $folder.absolute);
+}
+
+#| an jmp of its own, in a folder of its own, to be updated
+sub installed-jmp (Str $version, Str :$in) {
+    my $folder = $scratch.add($in);
+    $folder.mkdir;
+    return stand-in-jmp($folder.add('jmp'), $version);
+}
+
+#| update a file from a release, and say how it ended
+sub update (IO::Path $file, $release, Str :$version = '1') {
+    return JMP::Update.new(:$release, :$file, :$version).run;
+}
+
+sub new-file-of (IO::Path $file) {
+    return ($file.Str ~ NEW-FILE-ENDING).IO;
+}
+
+my $latest = release-of('99', called => 'latest');
+
+# --- an update
+
+my $old     = installed-jmp('1', in => 'old');
+my $outcome = update($old, $latest);
+is $outcome.happened, 'updated', 'an jmp older than the release is updated';
+is $outcome.was, '1', 'the outcome says the version it was';
+is $outcome.latest, '99', 'and the version it is now';
+is $outcome.file, $old.Str, 'and which file was replaced';
+ok $old.slurp.contains('version 99'), 'the file is now the one released';
+ok $old.x, 'and it can be run';
+nok new-file-of($old).e, 'nothing is left beside it';
+
+# --- nothing to do
+
+$outcome = update($old, $latest, version => '99');
+is $outcome.happened, 'already-latest', 'an jmp that is the released file is already the latest';
+
+my $built-since = installed-jmp('100', in => 'built-since');
+$outcome = update($built-since, $latest, version => '100');
+is $outcome.happened, 'kept', 'an jmp newer than the release is kept';
+ok $built-since.slurp.contains('version 100'), 'its file is as it was';
+nok new-file-of($built-since).e, 'and the file fetched is gone';
+
+my $same-version = installed-jmp('99 ', in => 'same-version');
+is update($same-version, $latest, version => '99').happened, 'kept', 'so is one of the same version that is not the released file';
+
+# --- what can go wrong, and that the old file stays
+
+#| an update that fails: its complaint, having checked the file is as it was
+sub complaint-of ($release, Str :$in) {
+    my $file    = installed-jmp('1', in => $in);
+    my $before  = $file.slurp;
+    my $outcome = update($file, $release);
+
+    is $outcome.happened, 'failed', "$in: the update fails";
+    is $file.slurp, $before, "$in: jmp is as it was";
+    nok new-file-of($file).e, "$in: nothing is left beside it";
+    return $outcome.complaint;
+}
+
+my $nowhere = JMP::Update::Release.new(from => 'file://' ~ $scratch.add('no-such-release').absolute);
+ok complaint-of($nowhere, in => 'unreachable').contains('could not be read'), 'a release that cannot be read is said to be so';
+
+my $tampered = release-of('99', called => 'tampered');
+$scratch.add('tampered').add($name).spurt("#!/bin/sh\necho \"jmp - version 666\"\n");
+ok complaint-of($tampered, in => 'tampered').contains('sha256 differs'), 'a file that is not the one released is not put in place';
+
+my $broken = release-of('99', called => 'broken', says => 'exit 1 #');
+ok complaint-of($broken, in => 'broken').contains('does not run'), 'nor is one that does not run here';
+
+$outcome = JMP::Update.new(release => $latest, file => IO::Path, version => '1').run;
+ok $outcome.complaint.contains('runs from its source'), 'an jmp that runs from its source has no file to replace';
+
+# --- the command
+
+my ($exit, $out, $err) = jmp('help');
+ok $out.contains('jmp update'), 'the help says how to update';
+
+#| The compiled file updates itself. It is a copy that is updated, called
+#| by its name alone along the path, so the file under test is untouched.
+sub the-file-updates-itself {
+    my $folder = $scratch.add('bin');
+    $folder.mkdir;
+    my $copy = $folder.add('jmp');
+    %*ENV<JMP_TEST_BIN>.IO.copy($copy);
+    $copy.chmod(0o755);
+
+    %*ENV<JMP_UPDATE_FROM> = 'file://' ~ $scratch.add('latest').absolute;
+    %*ENV<PATH>            = $folder.absolute ~ ':' ~ %*ENV<PATH>;
+    my $ran = run 'jmp', 'update', :out, :err;
+    my $out = $ran.out.slurp(:close);
+    my $err = $ran.err.slurp(:close);
+
+    is $ran.exitcode, 0, 'the compiled jmp updates itself';
+    ok $out.contains('now        version 99'), 'and says the version it is now';
+    ok $out.lines[0].starts-with('jmp update'), 'the title is its first line';
+    ok $copy.slurp(:bin).decode('latin-1').contains('version 99'), 'its own file is the one released';
+}
+
+#| From its source there is no file to replace, and jmp says what to do.
+sub the-source-says-how-to-update {
+    my ($exit, $out, $err) = jmp('update');
+    is $exit, 1, 'from its source, jmp update ends with 1';
+    ok $out.lines[0].starts-with('jmp update'), 'the title is its first line';
+    ok $err.contains('zef or git pull'), 'and it says how to update';
+    is $err.lines.elems, 1, 'in one line';
+}
+
+if %*ENV<JMP_TEST_BIN> { the-file-updates-itself() }
+else                   { the-source-says-how-to-update() }

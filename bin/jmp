@@ -7,3 +7,5 @@
 
 use lib ($*PROGRAM.parent.parent ~ '/lib').Str;
 use JMP::CLI;
+
+run-jmp(@*ARGS);

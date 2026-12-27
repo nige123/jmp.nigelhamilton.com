@@ -1,0 +1,135 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
+
+# The jmp command, run as a program: what it prints, how it exits, and
+# what it does when no person is at a terminal. JMP_TEST_BIN names a
+# compiled jmp to run in place of bin/jmp.
+use v6;
+use lib 'lib';
+use lib 't/lib';
+
+use Test;
+use JMP::Version;
+use JMPTest;
+
+plan 45;
+
+my $home = scratch-home();
+my $work = $home.add('work');
+$work.mkdir;
+$work.add('fox.txt').spurt((1 .. 40).map({ $_ == 17 ?? "line $_ the quick brown fox" !! "line $_" }).join("\n") ~ "\n");
+chdir $work;
+
+my $fox-file = $work.add('fox.txt').absolute;
+my $version  = 'jmp - version ' ~ JMP::Version::VERSION;
+
+# --- what jmp says about itself
+
+my ($code, $out, $err) = jmp('version', :$home);
+is $code, 0, 'jmp version exits successfully';
+is $out.chomp, $version, 'and says the version';
+
+($code, $out, $err) = jmp('version', 'extra', 'args', :$home);
+is $code, 0, 'jmp version ignores extra arguments';
+is $out.chomp, $version, 'and still says the version';
+
+($code, $out, $err) = jmp('--version', :$home);
+is $out.chomp, $version, '--version says it too';
+
+($code, $out, $err) = jmp('help', :$home);
+is $code, 0, 'jmp help exits successfully';
+ok $out.contains('jmp - jump to files in your workflow'), 'and prints the usage';
+ok $out.contains('jmp to <filename>'), 'which documents jmp to';
+ok $out.contains('jmp welcome'), 'and jmp welcome';
+is $err, '', 'with nothing on standard error';
+
+($code, $out, $err) = jmp('help', 'extra', :$home);
+ok ($code == 0 and $out.contains('jmp - jump to files in your workflow')), 'jmp help ignores extra arguments';
+
+($code, $out, $err) = jmp('--help', :$home);
+ok ($code == 0 and $out.contains('jmp to <filename>')), '--help prints the usage';
+
+($code, $out, $err) = jmp('-h', :$home);
+ok ($code == 0 and $out.contains('jmp to <filename>')), 'and so does -h';
+
+($code, $out, $err) = jmp('--no-such-option', :$home);
+is $code, 2, 'an option jmp does not have is not understood';
+ok ($err.contains('jmp to <filename>') and $out eq ''), 'and the usage goes to standard error';
+
+# --- what is missing from a command line
+
+($code, $out, $err) = jmp('to', :$home);
+is $code, 1, 'jmp to without a filename fails';
+is $err.chomp, 'jmp to requires a filename', 'and names what is missing';
+
+($code, $out, $err) = jmp('edit', :$home);
+is $code, 1, 'jmp edit without a filename fails';
+is $err.chomp, 'edit requires at least a filename', 'and names what is missing';
+
+($code, $out, $err) = jmp('back', 'lots', :$home);
+is $code, 1, 'jmp back with a bad count fails';
+is $err.chomp, 'invalid count for back: lots', 'and names the bad count';
+
+# --- straight to the editor
+
+($code, $out, $err) = jmp('edit', 'fox.txt', '12', :$home);
+is $code, 0, 'jmp edit with a line number opens the editor';
+is editor-was-sent($home).tail, "12 $fox-file", 'at that line';
+
+jmp('edit', 'fox.txt', :$home);
+is editor-was-sent($home).tail, "1 $fox-file", 'jmp edit with a file alone opens it at its first line';
+
+jmp('edit', 'fox.txt', 'quick', 'brown', :$home);
+is editor-was-sent($home).tail, "17 $fox-file", 'jmp edit with words opens it at the line that holds them';
+
+jmp('to', 'fox.txt', '9', :$home);
+is editor-was-sent($home).tail, "9 $fox-file", 'jmp to with a line number opens the editor there';
+ok $home.add('.jmp.hist').slurp.contains('jmp to fox.txt 9'), 'and the jmp is remembered as it was typed';
+
+jmp('config', :$home);
+is editor-was-sent($home).tail, '1 ' ~ $home.add('.jmp').absolute, 'jmp config opens the config file';
+
+my $sent = editor-was-sent($home).elems;
+($code, $out, $err) = jmp('edit', 'no-such.txt', :$home);
+is $code, 1, 'jmp edit on a file that is not there fails';
+is $err.chomp, 'There is no file named no-such.txt here. To locate one, run: jmp to no-such.txt', 'and says what to do next';
+is editor-was-sent($home).elems, $sent, 'without running the editor';
+
+# an editor command that cannot be run, and one that ends badly
+my $config = $home.add('.jmp').slurp;
+$home.add('.jmp').spurt($config.subst(/ 'editor.command.template' \N+ /, 'editor.command.template = no-such-editor-for-jmp [-filename-] 2>/dev/null'));
+($code, $out, $err) = jmp('edit', 'fox.txt', :$home);
+is $code, 1, 'an editor command that cannot be run is a failure';
+is $err.chomp, 'The editor command could not be run. To change it, run: jmp config', 'said in a line, with what to do';
+
+$home.add('.jmp').spurt($config.subst(/ 'editor.command.template' \N+ /, 'editor.command.template = false [-filename-]'));
+($code, $out, $err) = jmp('to', 'fox.txt', '4', :$home);
+is $code, 1, 'an editor that ends badly is a failure too';
+is $err.chomp, 'The editor ended with status 1. To change its command, run: jmp config', 'said in a line, with what to do';
+$home.add('.jmp').spurt($config);
+
+# --- with no person at a terminal, the hits are lines to read
+
+($code, $out, $err) = jmp('in', 'quick', :$home);
+is $code, 0, 'jmp in with no terminal exits successfully';
+is $out.lines.join('|'), './fox.txt|    (17) line 17 the quick brown fox', 'and prints the hits as the results pane would list them';
+nok $out.contains("\e"), 'with nothing that draws on a screen';
+
+($code, $out, $err) = jmp('on', 'echo', 'see', 'fox.txt', :$home);
+is $out.chomp, 'see fox.txt', 'jmp on prints the lines of the command';
+
+($code, $out, $err) = jmp('echo', 'see', 'fox.txt', :$home);
+is $out.chomp, 'see fox.txt', 'a command with no `on` before it is jumped on too';
+
+($code, $out, $err) = jmp(:$home);
+ok ($code == 0 and $out.contains('jmp to fox.txt 9')), 'bare jmp prints the jmps remembered';
+
+($code, $out, $err) = jmp('back', '1', :$home);
+is $out.lines.elems, 1, 'jmp back with a count prints that many';
+
+($code, $out, $err) = jmp('welcome', :$home);
+is $code, 1, 'the welcome needs a terminal';
+is $err.chomp, 'The welcome plays in a terminal. Run it there: jmp welcome', 'and says so';
+nok $home.add('state').add('jmp').add('log').e, 'no sitting at the interface, so no log';
+
+chdir $home.parent;
+remove-folder($home);

@@ -1,0 +1,44 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
+
+# The history file is JSON, read and written by jmp itself.
+use v6;
+use lib 'lib';
+
+use Test;
+use JMP::JSON;
+
+plan 19;
+
+my $history = [
+    { 'jmp-command' => 'jmp in "quoted" \\ back', 'current-directory' => '/tmp/café ☃' },
+    { 'line-number' => 12, 'matching-text' => "a tab\there, a break\nthere, a bell\x[07] and 😀", 'relative-path' => 'a.txt' },
+];
+
+my $text = as-json($history);
+my $back = parse-json($text);
+
+is $back.elems, 2, 'a list comes back as a list';
+is $back[0]<jmp-command>, 'jmp in "quoted" \\ back', 'quotes and backslashes survive';
+is $back[0]<current-directory>, '/tmp/café ☃', 'so do accents and symbols';
+is $back[1]<matching-text>, "a tab\there, a break\nthere, a bell\x[07] and 😀", 'and tabs, line breaks, control characters and emoji';
+is $back[1]<line-number>, 12, 'a number comes back as a number';
+
+ok $text.ends-with("\n"), 'the file ends with a line break';
+is $text.lines.grep({ .contains("\x[07]") }).elems, 0, 'a control character is written as an escape, never as itself';
+is as-json($history), $text, 'the same data is always written the same way';
+ok $text.index('"current-directory"') < $text.index('"jmp-command"'), 'fields are written in order of their names';
+
+# JSON as other programs write it
+my $read = parse-json('{"a":"\u00e9\ud83d\ude00\/","b":[],"c":-1.5e2,"d":null,"e":true,"f":{}}');
+is $read<a>, 'é😀/', 'unicode escapes are read, a pair of halves as one character';
+is $read<b>.elems, 0, 'an empty list is read';
+is $read<c>, -150, 'a number with a sign, a fraction and an exponent is read';
+nok $read<d>.defined, 'null is no value';
+is $read<e>, True, 'true is True';
+is $read<f>.elems, 0, 'an empty object is read';
+
+# what is not JSON is nothing, never a crash
+nok parse-json('[1, 2').defined, 'a list that does not end is not JSON';
+nok parse-json('{"a" 1}').defined, 'a field with no colon is not JSON';
+nok parse-json('[1] and more').defined, 'words after the value make it not JSON';
+nok parse-json('').defined, 'nothing at all is not JSON';

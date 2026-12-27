@@ -1,0 +1,130 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
+
+# The parts the screen is made of: rows, panes, the layout, the title bar,
+# the line between the panes, the hints, the line being typed and the help.
+use v6;
+use lib 'lib';
+use lib 't/lib';
+
+use Test;
+use JMP::Settings;
+use JMP::UI::Divider;
+use JMP::UI::Help;
+use JMP::UI::Hints;
+use JMP::UI::Keymap;
+use JMP::UI::Layout;
+use JMP::UI::Pane;
+use JMP::UI::Prompt;
+use JMP::UI::Row;
+use JMP::UI::Title;
+use JMPTest;
+
+plan 47;
+
+# ------------------------------------------------------------------- rows
+
+is row-of('hello', 8), 'hello   ', 'a short line is filled out to the width';
+is row-of('hello world', 8), 'hello wo', 'a long line is cut at the width';
+is row-of("a\tb", 8), 'a   b   ', 'a tab runs to its stop';
+is row-of("red \e[31mink", 12), 'red ·[31mink', 'an escape is shown as a mark, so a file cannot colour the screen';
+is row-of("bell\x[07]", 6), 'bell· ', 'so is any other control character';
+is row-of('', 3), '   ', 'an empty line is a row of spaces';
+is shortened('lib/JMP/UI/Screen.rakumod', 14), '...een.rakumod', 'a name too long for its room keeps its end';
+is shortened('short', 14), 'short', 'a name that fits is left alone';
+
+# ------------------------------------------------------------------ panes
+
+my $pane = JMP::UI::Pane.new;
+$pane.take((1 .. 40).map({ "line $_" }));
+
+is $pane.cursor, 0, 'a pane starts with its cursor on the first line';
+$pane.move-by(-1);
+is $pane.cursor, 0, 'Up on the first line stays there';
+$pane.move-by(3);
+is $pane.line-under-cursor, 'line 4', 'Down moves the cursor down';
+$pane.go-to-last;
+is $pane.cursor, 39, 'End goes to the last line';
+$pane.move-by(5);
+is $pane.cursor, 39, 'and Down on the last line stays there';
+is $pane.first-on-show(10), 30, 'the stretch on show follows the cursor, and leaves no rows empty';
+$pane.move-by(-1);
+is $pane.first-on-show(10), 30, 'it does not move while the cursor is still on show';
+$pane.go-to-first;
+is $pane.first-on-show(10), 0, 'and follows the cursor back up';
+
+$pane.take((1 .. 40).map({ "line $_" }), cursor => 20);
+is $pane.first-on-show(11), 15, 'new lines are shown with the cursor in the middle';
+
+my $empty = JMP::UI::Pane.new;
+$empty.move-by(1);
+is $empty.cursor, 0, 'a pane with no lines keeps its cursor at the top';
+is $empty.line-under-cursor, '', 'and has no line under it';
+
+# ----------------------------------------------------------------- layout
+
+my $usual = JMP::UI::Layout.new(rows => 24, columns => 80);
+is $usual.results-rows, 8, 'at 24 rows the results have 8';
+is $usual.preview-rows, 11, 'and the preview 11';
+is $usual.status-row, 21, 'the status line is the row above the hints';
+is $usual.hint-rows, 2, 'and two rows are kept for the hints';
+is 1 + $usual.results-rows + 1 + $usual.preview-rows + 1 + $usual.hint-rows, 24, 'every row of the terminal is used, once';
+
+my $tall = JMP::UI::Layout.new(rows => 60, columns => 200);
+is 1 + $tall.results-rows + 1 + $tall.preview-rows + 1 + $tall.hint-rows, 60, 'in a tall terminal too';
+ok $tall.preview-rows > $tall.results-rows, 'where the preview has the larger share';
+
+my $short = JMP::UI::Layout.new(rows => 8, columns => 80);
+is $short.hint-rows, 0, 'a short terminal drops the hints';
+ok ($short.results-rows >= 1 and $short.preview-rows >= 1), 'and keeps both panes';
+
+# ----------------------------------------------------------- the title bar
+
+my $bar = title-bar(program => 'jmp►', words => 'jmp in fox', counter => '3/14', columns => 40, drawn-in => '');
+is $bar.chars, 40, 'the title bar is as wide as the screen';
+ok $bar.starts-with('  jmp►  jmp in fox'), 'the texticon, then the jmp on show';
+ok $bar.ends-with('3/14  '), 'and where the cursor is among the results, on the right';
+
+my $crowded = title-bar(program => 'jmp►', words => 'jmp in ' ~ 'x' x 80, counter => '3/14', columns => 40, drawn-in => '');
+ok $crowded.ends-with(' 3/14  '), 'long words are cut short before the counter is';
+is title-words-start('jmp►'), 8, 'the words start after the texticon: where a line is typed';
+
+# ------------------------------------------------- the line between panes
+
+my $line = divider-line(name => 'lib/JMP.rakumod', where => 'line 3 of 90', columns => 60);
+is $line.chars, 60, 'the line between the panes is as wide as the screen';
+ok $line.starts-with('── lib/JMP.rakumod ─'), 'it names what the preview shows';
+ok $line.ends-with('─ line 3 of 90 ──'), 'and says where the cursor is in it';
+is divider-line(name => '', where => '', columns => 10), '─' x 10, 'with nothing previewed it is a plain line';
+
+# -------------------------------------------------------------- the hints
+
+my @hints = hints-for('results', <in on to>);
+my @rows  = hint-rows(@hints, 80, keys-drawn-in => '').map({ without-colours($_) });
+is @rows.elems, 2, 'the hints take two rows';
+ok (@rows[0].starts-with('↑↓ Move') and @rows[1].starts-with('→ Preview')), 'two hints to a column: the first under the second';
+ok @rows.join(' ').contains('q Quit'), 'the way out is among them';
+
+my @narrow = hint-rows(@hints, 30, keys-drawn-in => '').map({ without-colours($_) });
+ok @narrow.join(' ').contains('q Quit'), 'a narrow screen still shows the way out';
+ok @narrow.all.chars <= 30, 'and no row of hints is wider than the screen';
+
+my @few   = hint-rows(hints-for('help', <in on to>), 80, keys-drawn-in => '').map({ without-colours($_) });
+is @few[0].index('q Quit'), @rows[0].index('? Help'), 'a place with few hints lays them out in the same columns';
+
+# --------------------------------------------------- the line being typed
+
+my $prompt = JMP::UI::Prompt.new;
+nok $prompt.is-open, 'no line is being typed to begin with';
+$prompt.open('in');
+$prompt.type('fox');
+$prompt.type('es');
+$prompt.rub-out;
+is $prompt.line, 'jmp in foxe', 'what is typed, and rubbed out, is the line';
+$prompt.close;
+is $prompt.text, '', 'closing it forgets what was typed';
+
+# --------------------------------------------------------------- the help
+
+my @help = help-lines(<in on to>);
+ok @help.elems - 1 <= JMP::UI::Layout.new(rows => 24, columns => 80).preview-rows,
+    'all of the help but its last line shows at once in a terminal of 24 rows';

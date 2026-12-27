@@ -1,0 +1,156 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
+
+# The real jmp in a real (pseudo) terminal: keys go in as bytes, and what
+# the editor was sent is what comes out. The `script` command from
+# util-linux supplies the terminal; where it is absent these tests are
+# skipped.
+use v6;
+use lib 'lib';
+use lib 't/lib';
+
+use Test;
+use JMPTest;
+
+plan 16;
+
+#| is the `script` command here the util-linux one, whose flags these tests use?
+sub have-script (--> Bool) {
+    my $asked = try run 'script', '--version', :out, :err;
+    return False without $asked;
+    return $asked.out.slurp(:close).contains('util-linux');
+}
+
+unless have-script() {
+    skip-rest 'no util-linux `script` command to supply a terminal';
+    exit;
+}
+
+my $command = %*ENV<JMP_TEST_BIN> // "{$*EXECUTABLE} -I{repo().add('lib')} {repo().add('bin/jmp')}";
+
+# a jmp that never leaves must not hang the suite: each run is given this many seconds
+my constant TIME-LIMIT = '60';
+
+# the bytes a terminal sends for each key (RETURN, not ENTER: Raku keeps that word for itself)
+my constant DOWN-ARROW   = "\e[B";
+my constant RIGHT-ARROW  = "\e[C";
+my constant RETURN       = "\r";
+my constant ESCAPE       = "\e";
+my constant PASTE-STARTS = "\e[200~";
+my constant PASTE-ENDS   = "\e[201~";
+
+# what jmp tells a terminal as it takes it and gives it back
+my constant OTHER-SCREEN-ON  = "\e[?1049h";
+my constant OTHER-SCREEN-OFF = "\e[?1049l";
+my constant PASTE-MARKS-ON   = "\e[?2004h";
+my constant PASTE-MARKS-OFF  = "\e[?2004l";
+
+# These runs keep jmp's config, history and state in a scratch home, never
+# in the person's own: a test must not use up their first welcome.
+my $home = scratch-home();
+my $work = $home.add('work');
+$work.mkdir;
+$work.add('fox.txt').spurt((1 .. 40).map({ $_ == 17 ?? "line $_ the quick brown fox" !! "line $_" }).join("\n") ~ "\n");
+chdir $work;
+
+my $fox-file = $work.add('fox.txt').absolute;
+my $state    = $home.add('state');
+
+#| Start jmp inside a terminal, as a shell would, with its state in a
+#| folder. Motion is off, so that a welcome is all there in its first frame.
+sub start-in-a-terminal (Str $arguments, IO::Path $state-folder = $state) {
+    my $in-a-shell = "env HOME=$home XDG_STATE_HOME=$state-folder JMP_MOTION=off $command $arguments";
+    return run 'timeout', TIME-LIMIT, 'script', '-qec', $in-a-shell, '/dev/null', :in, :out, :err;
+}
+
+#| wait for jmp to finish; what it drew, and how it left
+sub finish ($ran) {
+    $ran.in.close;
+    my $drawn = $ran.out.slurp(:close);
+    $ran.err.slurp(:close);
+    return ($drawn, $ran.exitcode);
+}
+
+#| run jmp inside a terminal, sending it some keys as bytes
+sub jmp-in-a-terminal (Str $arguments, Str $keys) {
+    my $ran = start-in-a-terminal($arguments);
+    $ran.in.print($keys);
+    return finish($ran);
+}
+
+#| wait, for a few seconds at most, until something is so
+sub wait-until (&is-so) {
+    for ^100 {
+        last if is-so();
+        sleep 0.1;
+    }
+}
+
+#| wait until a file is there
+sub wait-for (IO::Path $file) {
+    wait-until({ $file.e });
+}
+
+# --- a search, a preview, and on to the editor
+
+# Keys that arrive together are drawn once, after the last of them. So the
+# first two are sent, and the rest when jmp's log says the preview is drawn.
+my $sitting = start-in-a-terminal('in fox');
+$sitting.in.print(DOWN-ARROW ~ RIGHT-ARROW);
+$sitting.in.flush;
+wait-until({ log-of($home).contains('shows place=preview') });
+$sitting.in.print(DOWN-ARROW ~ RETURN ~ 'q');
+my ($drawn, $exit) = finish($sitting);
+
+is $exit, 0, 'jmp runs in a terminal and leaves cleanly';
+is editor-was-sent($home).tail, "18 $fox-file", 'arrows and Return arrive as the keys they are: the editor opens at the line chosen';
+ok ($drawn.contains('jmp►') and $drawn.contains('jmp in fox')), 'the title bar is drawn';
+ok $drawn.contains('line 17 of 40'), 'and the preview, at the line that matched';
+ok ($drawn.contains(OTHER-SCREEN-ON) and $drawn.contains(OTHER-SCREEN-OFF)), 'jmp draws on the terminal\'s other screen, and leaves it';
+ok ($drawn.contains(PASTE-MARKS-ON) and $drawn.contains(PASTE-MARKS-OFF)), 'it asks for pastes to be marked, and stops asking as it leaves';
+
+# --- Escape, alone, goes back; and from the results it leaves
+
+# The terminal is kept open until jmp's log says the key was taken: a
+# terminal that closes sends a byte of its own, which would settle the
+# Escape for it.
+my $leaving = start-in-a-terminal('in fox');
+$leaving.in.print(ESCAPE);
+$leaving.in.flush;
+wait-until({ log-of($home).contains('key escape place=results deed=leave') });
+ok log-of($home).contains('key escape place=results deed=leave'), 'Escape by itself is the Escape key: from the results it leaves jmp';
+($drawn, $exit) = finish($leaving);
+is $exit, 0, 'and jmp leaves cleanly';
+
+# --- typing a search, and a paste
+
+my $sent = editor-was-sent($home).elems;
+($drawn, $exit) = jmp-in-a-terminal('on echo fox.txt', 'iquick' ~ RETURN ~ DOWN-ARROW ~ RIGHT-ARROW ~ RETURN ~ 'q');
+is editor-was-sent($home).tail, "17 $fox-file", 'a search typed inside jmp finds the line, and the editor opens there';
+
+($drawn, $exit) = jmp-in-a-terminal('in fox', PASTE-STARTS ~ "o\rtouch pasted-and-run\rq" ~ PASTE-ENDS ~ 'q');
+is $exit, 0, 'a paste outside a line being typed leaves jmp running';
+nok $work.add('pasted-and-run').e, 'and is never run as keys';
+
+# --- the first run on a machine: the welcome plays, a key ends it, and then the interface opens
+
+my $fresh = $home.add('fresh-state');
+my $ran   = start-in-a-terminal('in fox', $fresh);
+$ran.in.print('q');                                             # the key that ends the welcome
+$ran.in.flush;
+wait-for($fresh.add('jmp').add('welcomed'));
+sleep 1;                                                        # the welcome has taken its key by now
+$ran.in.print(DOWN-ARROW ~ RIGHT-ARROW ~ RETURN ~ 'q');
+($drawn, $exit) = finish($ran);
+
+ok $drawn.contains('Press any key to start'), 'the first run plays the welcome';
+ok $fresh.add('jmp').add('welcomed').e, 'and remembers that it has';
+is editor-was-sent($home).tail, "17 $fox-file", 'the key that ends the welcome is not acted on: the interface opens after it';
+is $exit, 0, 'and jmp leaves cleanly afterwards';
+
+# --- jmp welcome plays it again
+
+($drawn, $exit) = jmp-in-a-terminal('welcome', ' ');
+ok ($exit == 0 and $drawn.contains('Find it. Jump to it. Edit it.')), 'jmp welcome plays the welcome again';
+
+chdir $home.parent;
+remove-folder($home);

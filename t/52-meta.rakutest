@@ -1,0 +1,39 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
+
+# META6.json is what zef and raku.land read. It must name every module, or
+# zef will not install it; its version is the one jmp says; and jmp needs
+# no other module to run.
+use v6;
+use lib 'lib';
+use lib 't/lib';
+
+use Test;
+use JMP::JSON;
+use JMP::Version;
+use JMPTest;
+
+plan 9;
+
+my $repo = repo();
+my $meta = parse-json($repo.add('META6.json').slurp);
+
+ok $meta.defined, 'META6.json is JSON';
+is $meta<name>, 'jmp', 'the distribution is called jmp';
+is $meta<version>, JMP::Version::VERSION, 'its version is the one jmp says';
+is $meta<auth>, 'zef:nige123', 'under the name raku.land knows it by';
+is $meta<license>, 'Artistic-2.0', 'under the Artistic Licence 2.0';
+is $meta<depends>.elems, 0, 'jmp needs no other module to run';
+
+my @paths    = files-under($repo.add('lib')).map({ .relative($repo) }).sort;
+my @provided = $meta<provides>.values.sort;
+is @provided.join(' '), @paths.join(' '), 'provides lists every module, and no module that is gone';
+
+#| the module name a path under lib stands for
+sub module-named-by (Str $path) {
+    return $path.subst(/^ 'lib/' /, '').subst(/ '.rakumod' $/, '').subst('/', '::', :g);
+}
+
+my @misnamed = @paths.grep({ ($meta<provides>{module-named-by($_)} // '') ne $_ });
+is @misnamed.join(' '), '', 'each under its own name';
+
+ok $repo.add('LICENSE').e, 'and the licence is in the repo';

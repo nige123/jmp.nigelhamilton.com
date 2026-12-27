@@ -65,17 +65,18 @@ Preserve:
 
 Prefer adding a clear new flag or mode over silently changing old behaviour.
 
-## For Terminal::UI editor handoff
+## For the editor handoff
 
-When launching an external editor from inside Terminal::UI:
+jmp has its own small terminal layer (`lib/JMP/Terminal.rakumod`); it uses no module from outside.
 
-- prefer `on-sync` for the action that shells out
-- avoid `shutdown` unless you are leaving the UI for good
-- after the editor exits, redraw with `refresh(:hard)`
+When launching the editor from inside the interface:
+
+- give the terminal back first with `$terminal.close`, run the editor, then take it again with `$terminal.open`
+- read the previewed file again afterwards with `$preview.read-again`: the editor may have changed it, and the view stays where it was
 
 Reason:
 
-- `on` dispatches through `start`, so the reactor and tty reader can keep running and compete with the editor for keypresses
-- `shutdown` closes and reopens Terminal::UI input state, which can leave the editor inheriting the wrong tty mode if the loop is still active
+- while jmp has the terminal it is in raw mode and on the other screen; an editor started then inherits both
+- `close` puts back the settings jmp found, so the editor gets the terminal as the shell had it
 
-Use the upstream `eg/21-external.raku` pattern as the baseline for external editor integration.
+`!open-the-editor` in `lib/JMP/UI.rakumod` is the one place this happens, and `t/20-interface.rakutest` pins it.

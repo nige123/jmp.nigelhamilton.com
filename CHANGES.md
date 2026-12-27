@@ -1,7 +1,53 @@
 <!-- Copyright Nige Ltd. Author: Nigel Hamilton. -->
 # Changes
 
-Date: 2026-12-26
+Date: 2026-12-27
+
+## Release 56 (2026-12-27)
+
+### Summary
+
+jmp has a new interface, drawn by jmp itself, and now needs no module but its own. That lets it run under Raku++ as it is, and ship as one standalone file for Linux and for macOS. It gains a texticon, a welcome on its first run, and `jmp update`.
+
+### Highlights
+
+- **No dependencies.** Terminal::UI and JSON::Tiny are gone. jmp has its own small terminal layer (`JMP::Terminal`) and reads and writes its history as JSON itself (`JMP::JSON`). The patches that Terminal::UI needed for Raku++ are gone with it: `rakupp/build.sh` compiles `bin/jmp` and nothing else.
+- **Standalone files for each release.** `.github/workflows/binaries.yml` builds `jmp-linux-x86_64` and `jmp-macos-universal` with Raku++ 5.12.0 on a `v*` tag, proves each runs alone and passes the whole suite, and attaches them to the release with a `.sha256` beside each.
+- **`jmp update`** replaces jmp's own file with the latest release's, once the new file is proven: it is the file released (by its sha256), it runs here, and it is newer. Until then, and if anything fails, jmp is as it was. This is the first release with it, so an earlier jmp is replaced by hand, once.
+- **The interface.** The outer border is gone. The title bar is in inverse green, with the texticon `jmp►`, the jmp on show and a `current/total` counter. Two rows of key hints are always at the foot, and say what the keys do where you are. The line between the panes names the file on show and the cursor's line in it.
+- **One grammar for the keys.** Up and Down move within a pane; Right or Enter goes in (a result to its preview, a line of the preview to the editor); Left or Esc goes back one level, and Esc from the results leaves jmp. `PageUp`, `PageDown`, `Home` and `End` work in both panes. A key that does nothing where you are is answered on the status line.
+- **Focus is visible.** The cursor's line is green in the pane that has the keys and grey in the other.
+- **The whole file is previewed**, not a window of 400 lines round the hit, and the hit's line is shown in the middle of the pane.
+- **A search or command says it is running** before it runs: the title bar shows what was asked and the status line says what jmp is waiting for.
+- **jmp opens even with nothing to show**, and says so (`No jmps to show yet`, `Nothing found`), where it used to exit without a word.
+- **Choosing a remembered command** (a line such as `~/project> jmp in parser`) puts it in the title bar to run again with Enter. Nothing is run until Enter is pressed.
+- **A paste** goes into the line being typed, whole. Outside one it is never taken for keys.
+- **What a file or a command says cannot draw on the screen**: control characters, colour codes included, are shown as `·`.
+- **A welcome** plays the first time jmp opens its interface on a machine: the dot of the j hops along the name and comes to rest. Any key ends it; `jmp welcome` plays it again; `JMP_MOTION=off` shows it still; `NO_COLOR` is honoured throughout.
+- **A log of each sitting** is kept in `~/.local/state/jmp/log`: each key with where it went. It never holds what was typed or the name of a file. `JMP_LOG=off` turns it off.
+- **With no terminal to draw on**, jmp prints the hits as lines and leaves, so `jmp in words | less` and scripts work.
+- **Errors say what to do.** `jmp edit` on a file that is not there, an editor command that cannot be run, and an editor that ends with a non-zero status each end with 1 and one line that names the next step. An editor that ended badly used to end jmp with a stack trace.
+- **A history file that cannot be read** is set aside as `~/.jmp.hist.unreadable` and a new one started; it used to stop jmp from running at all.
+- `--help`, `-h` and `--version` are answered. An option jmp does not have prints the usage on standard error and ends with 2, as before.
+- The tests are now `t/*.rakutest`, share `t/lib/JMPTest.rakumod`, and test the interface at the screen: a script of keys goes in, and what is asserted is what the screen shows, what the editor was sent and what was remembered.
+- Bumped project version to `56` in code and metadata.
+
+### Changes to be aware of
+
+- `l` still pages down. The footer's version is gone: `jmp version` says it, and the help's heading shows it.
+- A jmp is remembered whenever the editor ran, however the editor ended. It is not remembered when the shell could not run the editor command at all (status 126 or 127).
+- `jmp welcome` and `jmp update` are now commands; before, each would have been run as a shell command by `jmp on`.
+- Lone Esc is acted on after a tenth of a second, which is how a terminal tells it from the start of an arrow key.
+
+### Validation Notes
+
+- `prove --ext .rakutest -e 'raku -Ilib' t/` passed under Rakudo 2026.09 (22 files, 563 tests).
+- `prove --ext .rakutest -e 'rakupp -Ilib' t/` passed under Raku++ 5.12.0 (the same 563).
+- `JMP_TEST_BIN=build/jmp prove --ext .rakutest -e 'rakupp -Ilib' t/` passed against the compiled file (the same 563). The file ran alone with an empty environment, and links only libc and libm.
+- `zef test .` passed in a clean copy, and `zef install .` put a working `jmp` in a scratch location.
+- The compiled file was driven in a pseudo-terminal at 80x24: search, preview, editor, typing a search, the help, the welcome with motion and colour, and leaving. `t/40-in-a-terminal.rakutest` repeats the essentials on every run.
+- Seventeen deliberate breakages of the code were each caught by the tests meant to catch them.
+- The macOS file has not been built or run: the workflow that builds it runs on a tag.
 
 ## Release 55 (2026-12-26)
 

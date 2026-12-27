@@ -1,0 +1,62 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
+
+# Every module loads by itself.
+use v6;
+use lib 'lib';
+
+use Test;
+
+my @modules = <
+    JMP
+    JMP::CLI
+    JMP::CLI::Update
+    JMP::Config
+    JMP::Config::Defaults
+    JMP::Editor
+    JMP::File::Hit
+    JMP::File::HitLater
+    JMP::Finder
+    JMP::JSON
+    JMP::JSON::Reader
+    JMP::Memory
+    JMP::Memory::Command
+    JMP::Memory::Hit
+    JMP::Programs
+    JMP::Settings
+    JMP::State
+    JMP::Template
+    JMP::Terminal
+    JMP::Terminal::Decoder
+    JMP::Terminal::Key
+    JMP::UI
+    JMP::UI::Divider
+    JMP::UI::Help
+    JMP::UI::Hints
+    JMP::UI::Keymap
+    JMP::UI::Keys
+    JMP::UI::Layout
+    JMP::UI::Log
+    JMP::UI::Pane
+    JMP::UI::Preview
+    JMP::UI::Prompt
+    JMP::UI::Row
+    JMP::UI::Screen
+    JMP::UI::Title
+    JMP::Update
+    JMP::Update::Checksum
+    JMP::Update::Outcome
+    JMP::Update::OwnFile
+    JMP::Update::Release
+    JMP::Version
+    JMP::Welcome
+    JMP::Welcome::Canvas
+    JMP::Welcome::Once
+    JMP::Welcome::Player
+    JMP::Welcome::Texticon
+    JMP::Words
+    JMP::Words::English
+>;
+
+plan @modules.elems;
+
+use-ok($_) for @modules;

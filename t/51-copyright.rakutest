@@ -1,0 +1,41 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
+
+# Every file starts with its copyright notice: on its first line, or on its
+# second when the first is a `#!` line.  Markdown carries it as a comment.
+use v6;
+use lib 'lib';
+use lib 't/lib';
+
+use Test;
+use JMPTest;
+
+my $repo   = repo();
+my $notice = 'Copyright Nige Ltd. Author: Nigel Hamilton.';
+
+# A fixture is what it is: a file for jmp to find things in. The test
+# that names an invariant starts with the IZ4's own lines, and the
+# owner's review mark: those are not jmp's to move.
+my @exempt = <t/data/ t/invariant-5.rakutest>;
+
+#| the line that should carry the notice: the first, or the one after a `#!`
+sub notice-line (Str $path) {
+    my @lines = $repo.add($path).lines;
+    return '' unless @lines.elems;
+    return @lines[0] unless @lines[0].starts-with('#!');
+    return @lines[1] // '';
+}
+
+sub is-exempt (Str $path --> Bool) {
+    return so @exempt.grep({ $path.starts-with($_) });
+}
+
+my @files = <README.md CHANGES.md SOURCE-MAP.md>;
+@files.append(<lib bin dev rakupp t>.map({ |files-under($repo.add($_)) }).map({ .relative($repo) }).grep({ not is-exempt($_) }).sort);
+
+plan @files.elems + 1;
+
+for @files -> $path {
+    ok notice-line($path).contains($notice), "$path starts with the copyright notice";
+}
+
+ok @files.elems > 60, 'and there are files to check';

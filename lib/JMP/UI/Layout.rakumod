@@ -2,28 +2,50 @@
 
 use JMP::Settings;
 
-#| How the terminal's rows are shared out between the panes.
+#| How the terminal's rows are shared out, from the top: the title bar, the
+#| results, the line between the panes, the preview, the status line, then
+#| two rows of key hints. Every row keeps its place whatever is on show:
+#| nothing moves up or down. A short terminal drops the hints and keeps
+#| the panes.
 unit class JMP::UI::Layout;
 
-#| the rows for the results pane and for the preview pane, in a terminal
-#| with this many rows: the results take their share, the preview the
-#| rest, and each keeps at least one row
-method pane-heights (Int $terminal-rows) {
-    my $rows-to-share = $terminal-rows - JMP::Settings::FRAME-ROWS - JMP::Settings::TITLE-AND-FOOTER-ROWS;
-    return (1, 1) if $rows-to-share < 2;
+# Settings get short names of their own here. Raku++ reads a full name such
+# as JMP::Settings::PLAIN as a call when an operator follows it.
+my constant TITLE-ROWS             = JMP::Settings::TITLE-ROWS;
+my constant DIVIDER-ROWS           = JMP::Settings::DIVIDER-ROWS;
+my constant STATUS-ROWS            = JMP::Settings::STATUS-ROWS;
+my constant HINT-ROWS              = JMP::Settings::HINT-ROWS;
+my constant FEWEST-ROWS-WITH-HINTS = JMP::Settings::FEWEST-ROWS-WITH-HINTS;
+my constant RESULTS-SHARE          = JMP::Settings::RESULTS-SHARE;
 
-    my $share        = ($terminal-rows * JMP::Settings::RESULTS-SHARE) div 100;
-    my $results-rows = max(1, min($share, $rows-to-share - 1));
+has Int $.rows;
+has Int $.columns;
 
-    return ($results-rows, $rows-to-share - $results-rows);
+#| the rows of key hints: none when the terminal is short
+method hint-rows (--> Int) {
+    return 0 if $!rows < FEWEST-ROWS-WITH-HINTS;
+    return HINT-ROWS;
 }
 
-#| the rows for the results pane inside a frame that has this many rows to
-#| give its panes. The preview takes whatever the others leave, and keeps
-#| at least one row.
-method results-rows-in-frame (Int $frame-rows) {
-    my ($results-rows) = self.pane-heights($frame-rows + JMP::Settings::FRAME-ROWS);
-    my $most           = $frame-rows - JMP::Settings::TITLE-AND-FOOTER-ROWS - 1;
+#| the rows the two panes share: always at least one each
+method !rows-to-share (--> Int) {
+    my $taken = TITLE-ROWS + DIVIDER-ROWS + STATUS-ROWS + self.hint-rows;
+    return max(2, $!rows - $taken);
+}
 
-    return max(1, min($results-rows, $most));
+#| the rows of the results pane: its share of the terminal, leaving the
+#| preview at least a row
+method results-rows (--> Int) {
+    my $share = $!rows * RESULTS-SHARE div 100;
+    return max(1, min($share, self!rows-to-share - 1));
+}
+
+#| the rows of the preview pane: what the results leave
+method preview-rows (--> Int) {
+    return self!rows-to-share - self.results-rows;
+}
+
+#| the row of the status line, where jmp remarks on what happened
+method status-row (--> Int) {
+    return TITLE-ROWS + self.results-rows + DIVIDER-ROWS + self.preview-rows;
 }

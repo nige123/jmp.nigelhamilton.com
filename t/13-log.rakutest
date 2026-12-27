@@ -1,0 +1,61 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
+
+# The log of a sitting: each key with where it went, and never what was typed.
+use v6;
+use lib 'lib';
+use lib 't/lib';
+
+use Test;
+use JMP::Settings;
+use JMP::UI::Log;
+use JMPTest;
+
+plan 9;
+
+my $home = scratch-home();
+my $file = $home.add('state').add('jmp').add('log');
+
+my $log = JMP::UI::Log.for-this-machine;
+$log.key('down', 'results', 'move-down');
+$log.key('f5', 'results', '');
+$log.shows('place=results results=2/4 preview=nothing');
+$log.shows('place=results results=2/4 preview=nothing');
+$log.shows('place=preview results=2/4 preview=file:3/9');
+
+my @lines = $file.lines;
+is @lines.elems, 4, 'a line for each key, and for each change of what is on show';
+ok @lines[0] ~~ /^ \d ** 4 '-' \d\d '-' \d\d 'T' \S+ ' key down place=results deed=move-down' $/, 'a key is logged with the time, its place and its deed';
+ok @lines[1].ends-with('key f5 place=results deed=none'), 'a key that did nothing is logged as doing none';
+ok @lines[3].ends-with('shows place=preview results=2/4 preview=file:3/9'), 'what is on show is logged when it changes';
+
+# the log starts again once it is big
+$file.spurt('x' x (JMP::Settings::LOG-CAP-BYTES + 1));
+$log.note('after a long while');
+ok $file.s < 200, 'a log that has grown big starts again';
+
+# it can be turned off
+%*ENV<JMP_LOG> = 'off';
+$file.unlink;
+JMP::UI::Log.for-this-machine.key('down', 'results', 'move-down');
+nok $file.e, 'JMP_LOG=off writes no log';
+%*ENV<JMP_LOG>:delete;
+
+# a log that cannot be written is no reason to stop
+my $in-the-way = $home.add('in-the-way');
+$in-the-way.spurt('a file where a folder should be');
+lives-ok { JMP::UI::Log.new(file => $in-the-way.add('jmp').add('log')).note('nowhere to go') }, 'a log that cannot be written does not stop jmp';
+
+# a sitting at the interface
+my $work = $home.add('work');
+$work.mkdir;
+$work.add('secret.txt').spurt("the hunter2 password\n");
+chdir $work;
+
+jmp-with((|type('i'), |type('hunter2'), |press('enter'), |press('right'), |type('q')), :$home);
+my $sitting = log-of($home);
+ok ($sitting.contains('key typed place=typing deed=type') and $sitting.contains('key enter place=typing deed=run-what-was-typed')),
+    'a sitting logs that something was typed, and the keys that did things';
+nok ($sitting.contains('hunter2') or $sitting.contains('secret.txt')), 'and never what was typed, nor the name of a file';
+
+chdir $home.parent;
+remove-folder($home);

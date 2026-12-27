@@ -2,21 +2,16 @@
 
 use JMP::Words;
 
-#| What the preview pane says when it is not showing a file: the hints it
-#| starts with, and the help. Only the choosing is here; the sentences
-#| themselves are in JMP::Words.
-unit class JMP::UI::Help;
-
-#| the hints the preview pane starts with
-method welcome-lines {
-    return <preview edit in on to>.map({ phrase('welcome.' ~ $_) }).List;
-}
+#| The help: every key, shown in the preview pane. Only the choosing is
+#| here; the sentences themselves are in JMP::Words. With every verb on
+#| offer, all but its last line show at once in a terminal of 24 rows.
+unit module JMP::UI::Help;
 
 #| the help, with a line for each verb on offer
-method help-lines (@verbs) {
-    my @lines = <title blank intro blank open back move page>;
+sub help-lines (@verbs) is export {
+    my @lines = <intro blank move page go-in go-back>;
     @lines.append(@verbs);
-    @lines.append(<quit help>);
+    @lines.append(<help leave redraw>);
 
     return @lines.map({ phrase('help.' ~ $_) }).List;
 }

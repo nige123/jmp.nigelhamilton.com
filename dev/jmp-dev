@@ -2,10 +2,12 @@
 # Copyright Nige Ltd. Author: Nigel Hamilton.
 set -euo pipefail
 
-# Always run jmp from this workspace source tree.
-# This bypasses any globally installed jmp wrapper in ~/.raku/bin.
+# Always run jmp from this workspace source tree, past any installed jmp.
+# It runs under Raku++ while that is installed, which starts in a fraction
+# of the time, and under Rakudo otherwise. JMP_RUNTIME=raku asks for Rakudo.
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-export HARNESS_ACTIVE=1
-
+if [ "${JMP_RUNTIME:-}" != raku ] && command -v rakupp >/dev/null 2>&1; then
+    exec rakupp -I "${repo_root}/lib" "${repo_root}/bin/jmp" "$@"
+fi
 exec raku -I"${repo_root}/lib" "${repo_root}/bin/jmp" "$@"

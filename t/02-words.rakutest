@@ -1,0 +1,34 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
+
+# jmp's sentences are asked for by key, and every key hint has its words.
+use v6;
+use lib 'lib';
+
+use Test;
+use JMP::UI::Keymap;
+use JMP::Words;
+
+plan 13;
+
+is phrase('cli.to-needs-a-file'), 'jmp to requires a filename', 'a sentence is asked for by its key';
+is phrase('cli.bad-count', count => 'lots'), 'invalid count for back: lots', 'a slot is filled in';
+is phrase('cli.version', version => '54'), 'jmp - version 54', 'the version line names the version';
+is phrase('command.in', text => 'parser grammar'), 'jmp in parser grammar', 'a jmp is titled by its verb and what was typed';
+is phrase('command.on', text => 'echo [-text-]'), 'jmp on echo [-text-]', 'what fills a slot is not read as a template again';
+
+ok phrase('cli.usage').contains('jmp to <filename> <line-number>'), 'the usage is a sentence too';
+ok phrase('cli.usage').contains('jmp welcome'), 'and it says how to play the welcome again';
+
+throws-like { phrase('no.such-key') }, Exception,
+    message => /'no words for' .* 'no.such-key'/,
+    'a key with no sentence names itself';
+
+# every hint a place can show has a label for its key and words for its deed
+my @verbs = <in on to>;
+for <results preview help> -> $place {
+    my @hints = hints-for($place, @verbs);
+    ok @hints.elems >= 3, "the $place have hints, each with its words";
+}
+is hints-for('typing', @verbs, typing => 'in').map({ .key ~ ' ' ~ .value }).join(', '), 'Enter Search, Esc Cancel',
+    'a line being typed is hinted by what Enter will do';
+is hints-for('results', ('in',)).grep({ .value eq 'On output' }).elems, 0, 'a verb that is not on offer has no hint';

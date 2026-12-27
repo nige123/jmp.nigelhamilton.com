@@ -1,6 +1,6 @@
 # Copyright Nige Ltd. Author: Nigel Hamilton.
 
-use JSON::Tiny;
+use JMP::JSON;
 use JMP::Memory::Command;
 use JMP::Memory::Hit;
 use JMP::Settings;
@@ -42,7 +42,7 @@ method save ($jmp-command, $hit) {
     @!latest-jmps.unshift(%command);
     self!forget-the-oldest;
 
-    $!file.IO.spurt(to-json(@!latest-jmps));
+    $!file.IO.spurt(as-json(@!latest-jmps));
 }
 
 #| keep only as many entries as the history holds
@@ -55,8 +55,14 @@ submethod TWEAK {
     $!file = $*HOME.add(JMP::Settings::HISTORY-FILE-NAME).path;
     return unless $!file.IO.e;
 
-    my $history = from-json($!file.IO.slurp);
-    return unless $history.defined;
+    my $history = parse-json($!file.IO.slurp);
+    return self!set-aside-what-cannot-be-read unless $history ~~ Positional;
 
     @!latest-jmps = $history.List;
+}
+
+#| A history file that is not a list of jmps is kept under another name,
+#| never thrown away, and jmp starts a new one.
+method !set-aside-what-cannot-be-read {
+    $!file.IO.rename($!file ~ JMP::Settings::UNREADABLE-SUFFIX);
 }

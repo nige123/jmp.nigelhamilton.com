@@ -1,24 +1,23 @@
 # Copyright Nige Ltd. Author: Nigel Hamilton.
 
-use JMP::Settings;
 use JMP::Words;
 
-#| The line being typed in the title: `jmp in`, `jmp on` or `jmp to`, what
-#| has been typed after it, and a cursor.
+#| The line being typed in the title bar: `jmp in`, `jmp on` or `jmp to`,
+#| and what has been typed after it.
 unit class JMP::UI::Prompt;
 
 has Str $.verb = '';        # in, on or to while a line is being typed; empty otherwise
 has Str $.text = '';        # what has been typed so far
 
 #| is a line being typed?
-method is-open {
+method is-open (--> Bool) {
     return $!verb ne '';
 }
 
-#| start a new line for a verb
-method open (Str $verb) {
+#| start a line for a verb: empty, or with some words already in it
+method open (Str $verb, Str $text = '') {
     $!verb = $verb;
-    $!text = '';
+    $!text = $text;
 }
 
 #| stop typing, and forget what was typed
@@ -27,9 +26,9 @@ method close {
     $!text = '';
 }
 
-#| add a character to the line
-method type (Str $character) {
-    $!text ~= $character;
+#| add what was typed, or pasted, to the line
+method type (Str $typed) {
+    $!text ~= $typed;
 }
 
 #| take the last character off the line
@@ -37,7 +36,7 @@ method rub-out {
     $!text = $!text.chop;
 }
 
-#| the line as the title shows it
-method line {
-    return phrase('command.' ~ $!verb, text => $!text) ~ JMP::Settings::PROMPT-CURSOR;
+#| the line as the title bar shows it; the cursor stands at its end
+method line (--> Str) {
+    return phrase('command.' ~ $!verb, text => $!text);
 }

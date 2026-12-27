@@ -1,0 +1,52 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
+
+# Bytes from the keyboard become keys: by name, as typed text, or as a paste.
+use v6;
+use lib 'lib';
+
+use Test;
+use JMP::Terminal::Decoder;
+
+plan 20;
+
+#| the keys some bytes make, as words: `text(ab) down enter`
+sub keys-of ($decoder, Str $bytes --> Str) {
+    return $decoder.keys-in(Blob.new($bytes.encode('utf8').list)).map({ .Str }).join(' ');
+}
+
+my $decoder = JMP::Terminal::Decoder.new;
+
+is keys-of($decoder, 'q'), 'text(q)', 'a letter is typed text';
+is keys-of($decoder, 'fox'), 'text(fox)', 'letters that arrive together are one piece of text';
+is keys-of($decoder, 'café ☃'), 'text(café ☃)', 'accents and symbols are characters, not bytes';
+is keys-of($decoder, "\e[A\e[B\e[C\e[D"), 'up down right left', 'the arrows';
+is keys-of($decoder, "\e[5~\e[6~\e[H\e[F"), 'page-up page-down home end', 'the keys that move by more';
+is keys-of($decoder, "\r"), 'enter', 'Return is Enter';
+is keys-of($decoder, "\n"), 'enter', 'and so is a line feed';
+is keys-of($decoder, "\x[7f]\x[08]"), 'backspace backspace', 'Backspace, as either byte a terminal sends';
+is keys-of($decoder, "\x[03]\x[0c]"), 'ctrl-c ctrl-l', 'Ctrl and a letter';
+is keys-of($decoder, "ab\e[B\r"), 'text(ab) down enter', 'text and keys in one read come apart in order';
+
+# a key whose bytes arrive in two reads
+is keys-of($decoder, "\e["), '', 'half an arrow is no key yet';
+is keys-of($decoder, 'B'), 'down', 'the rest of it makes the key';
+
+# Escape alone is settled once nothing follows it
+is keys-of($decoder, "\e"), '', 'Escape waits to see whether it opens a longer key';
+is $decoder.settle.map({ .Str }).join(' '), 'escape', 'and is Escape when nothing follows';
+
+# a paste arrives between two marks, as one key, and is never taken for keys
+is keys-of($decoder, "\e[200~rm -rf\nq\e[201~x"), 'paste(rm -rf q) text(x)', 'a paste is one key, its line breaks made spaces';
+
+keys-of($decoder, "\e[200~half a pa");
+is $decoder.settle.elems, 0, 'a paste that pauses on its way is waited for';
+is keys-of($decoder, "ste\e[201~"), 'paste(half a paste)', 'and is still one key when the rest arrives';
+
+# Escape pressed twice is two keys: each goes back a level
+is keys-of($decoder, "\e\e"), 'escape', 'the first of two Escapes is a key at once';
+is $decoder.settle.map({ .Str }).join(' '), 'escape', 'and the second when nothing follows it';
+
+# a paste whose end never comes does not hold the keyboard for ever
+keys-of($decoder, "\e[200~never ended");
+my @settled = (^30).map({ |$decoder.settle });
+is @settled.map({ .Str }).join(' '), 'paste(never ended)', 'a paste whose end never comes is taken as it stands, once';

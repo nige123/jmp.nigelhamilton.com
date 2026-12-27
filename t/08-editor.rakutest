@@ -1,0 +1,58 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
+
+# The editor is the person's own command. jmp says whether it opened, and
+# remembers only a jmp that did.
+use v6;
+use lib 'lib';
+use lib 't/lib';
+
+use Test;
+use JMP::Config;
+use JMP::Editor;
+use JMP::File::Hit;
+use JMP::Memory;
+use JMPTest;
+
+plan 12;
+
+my $*HOME = scratch-home();
+my $file  = $*HOME.add('two words.txt');
+$file.spurt("line 1\nline 2\nline 3\n");
+
+sub hit-at (Int $line, IO::Path $path = $file) {
+    return JMP::File::Hit.new(
+        relative-path => $path.basename,
+        absolute-path => $path.absolute,
+        line-number   => $line,
+        matching-text => "line $line",
+    );
+}
+
+my $editor = JMP::Editor.new(config => JMP::Config.new, memory => JMP::Memory.new);
+
+is $editor.edit('jmp to two words.txt 2', hit-at(2)), True, 'the editor opened';
+is editor-was-sent($*HOME)[0], '2 ' ~ $file.absolute, 'at the line, with a filename that has a space kept whole';
+ok $*HOME.add('.jmp.hist').slurp.contains('jmp to two words.txt 2'), 'and the jmp is remembered';
+
+is $editor.edit('jmp to gone.txt', hit-at(1, $*HOME.add('gone.txt'))), False, 'a file that is not there opens nothing';
+is editor-was-sent($*HOME).elems, 1, 'the editor is not run for it';
+
+ok $editor.ended-well, 'and it ended well';
+
+# an editor command that cannot be run at all
+$*HOME.add('.jmp').spurt("editor.command.template = no-such-editor-for-jmp [-filename-] 2>/dev/null\n");
+my $missing = JMP::Editor.new(config => JMP::Config.new, memory => JMP::Memory.new);
+
+is $missing.edit('jmp in unlucky', hit-at(3)), False, 'an editor command that cannot be run did not open the file';
+nok $*HOME.add('.jmp.hist').slurp.contains('unlucky'), 'and that jmp is not remembered';
+
+# an editor that opens, and ends badly: as vim does when left with :cq
+$*HOME.add('.jmp').spurt("editor.command.template = false [-filename-] [-line-number-]\n");
+my $cross = JMP::Editor.new(config => JMP::Config.new, memory => JMP::Memory.new);
+
+is $cross.edit('jmp in cross', hit-at(3)), True, 'an editor that ran and ended badly still opened the file';
+ok $*HOME.add('.jmp.hist').slurp.contains('jmp in cross'), 'so that jmp is remembered';
+nok $cross.ended-well, 'and the editor is known to have ended badly';
+is $file.slurp, "line 1\nline 2\nline 3\n", 'the file is as it was throughout';
+
+remove-folder($*HOME);

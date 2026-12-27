@@ -1,0 +1,96 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
+
+# The texticon and the welcome: a frame is worked out from the time alone,
+# it plays once on a machine, and any key ends it.
+use v6;
+use lib 'lib';
+use lib 't/lib';
+
+use Test;
+use JMP::Settings;
+use JMP::Terminal::Key;
+use JMP::Welcome;
+use JMP::Welcome::Once;
+use JMP::Welcome::Player;
+use JMP::Welcome::Texticon;
+use JMPTest;
+
+plan 34;
+
+# ------------------------------------------------------------ the texticon
+
+is texticon-in-a-row(), 'jmp►', 'in one row the texticon is the name and its arrow';
+is texticon-letters().elems, 4, 'in blocks it is j, m, p and the arrow';
+is texticon-height(), 6, 'six rows high, with the row the dot rests in';
+is texticon-width(), 28, 'and 28 columns wide';
+
+my @heights = texticon-letters().map({ .elems }).unique;
+is @heights.join(' '), '6', 'every letter is the same height';
+
+my @ragged = texticon-letters().grep(-> $letter { $letter.map({ .chars }).unique.elems != 1 });
+is @ragged.elems, 0, 'and every row of a letter is the same width';
+is texticon-letters().map({ .[0].trim }).join, '', 'the top row is left clear for the dot';
+
+# -------------------------------------------------------------- the frames
+
+my $welcome = JMP::Welcome.new(rows => 24, columns => 80, uses-colour => False);
+ok $welcome.fits, 'the welcome fits a terminal of 24 rows and 80 columns';
+nok JMP::Welcome.new(rows => 12, columns => 80).fits, 'but not one too short';
+nok JMP::Welcome.new(rows => 24, columns => 40).fits, 'nor one too narrow';
+
+#| a frame as a person reads it
+sub frame (Int $ms) { without-colours($welcome.frame-at($ms).join("\n")) }
+
+is frame(0).trim, '', 'it starts with an empty screen';
+ok (frame(400).contains('▀▀') or frame(400).contains('▄▄')), 'then the dot hops in';
+nok frame(400).contains('█'), 'before any letter';
+
+my $landed = $welcome.landed-at;
+ok (frame(800).contains('▀▀▀▀') and not frame(800).contains('████▄███▄')), 'the j appears where the dot first lands';
+ok (frame(1250).contains('████▄███▄') and not frame(1250).contains('███▀')), 'then the m';
+ok frame(2150).contains('███▀'), 'and last the arrow';
+nok frame($landed - 100).contains('Find it'), 'nothing is said while the dot is still jumping back';
+
+my @at-rest = $welcome.frame-at($landed + 10);
+my $dot-row = @at-rest.first({ .contains('▀▀') and not .contains('▀▀▀▀') }, :k);
+my $j-row   = @at-rest.first({ .contains('██') }, :k);
+is $dot-row, $j-row - 1, 'the dot comes to rest on the row above the j';
+is @at-rest[$dot-row].index('▀▀'), @at-rest[$j-row].index('██'), 'over its stem: the dot of the j';
+
+ok (frame($landed + 200).contains('Find') and not frame($landed + 200).contains('Edit it.')), 'what jmp is for is typed a character at a time';
+ok frame($landed + 1200).contains('Find it. Jump to it. Edit it.'), 'until it is all there';
+nok frame($landed + 1200).contains('Press any key'), 'the keys wait until it has been read';
+
+my $whole = frame($landed + 2000);
+my @keys-to-know = ('↑↓ Move', '→ Preview', 'i In files', 'q Quit');
+is @keys-to-know.grep({ $whole.contains($_) }).elems, 4,
+    'then the few keys to know, as the hints at the foot write them';
+ok $whole.contains('Press any key to start'), 'and the first step';
+is frame($landed + 2000), frame($landed + 2000), 'the same moment is always the same frame';
+is $welcome.cursor-at(500)[0], -1, 'no cursor is shown while the dot hops';
+
+my $still = JMP::Welcome.new(rows => 24, columns => 80, uses-colour => False, less-motion => True);
+is $still.frame-at(0).join("\n"), $still.frame-at(5000).join("\n"), 'with less motion every frame is the same';
+ok $still.frame-at(0).join("\n").contains('Press any key to start'), 'and whole from the first';
+
+my $coloured = JMP::Welcome.new(rows => 24, columns => 80).frame-at($landed + 2000).join("\n");
+ok $coloured.contains("\e[38;5;"), 'in colour, greens run through the name';
+nok $welcome.frame-at($landed + 2000).join("\n").contains("\e[38;5;"), 'without colour they do not';
+
+# ------------------------------------------------------ once on a machine
+
+my $home = scratch-home(is-welcomed => False);
+%*ENV<JMP_MOTION> = 'off';
+
+nok has-been-welcomed(), 'a new machine has not been welcomed';
+
+my $terminal = ScriptedTerminal.new(keys => press('q'));
+is welcome-the-first-time($terminal, uses-colour => False), True, 'the welcome plays, and a key ends it';
+ok has-been-welcomed(), 'and jmp remembers that it has played';
+
+my $again = ScriptedTerminal.new;
+welcome-the-first-time($again, uses-colour => False);
+is $again.screens.elems, 0, 'so it does not play a second time';
+
+%*ENV<JMP_MOTION>:delete;
+remove-folder($home);

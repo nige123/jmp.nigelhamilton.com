@@ -1,0 +1,337 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
+
+# The interface as a person meets it: keys go in, and what is asserted is
+# what the screen shows, what the editor was sent and what was remembered.
+# Every place answers two questions here: where does Up go, and where
+# does Esc go.
+use v6;
+use lib 'lib';
+use lib 't/lib';
+
+use Test;
+use JMP::JSON;
+use JMP::Settings;
+use JMPTest;
+
+plan 108;
+
+my constant GREEN     = JMP::Settings::GREEN;
+my constant GREY      = JMP::Settings::GREY;
+my constant REVERSE   = JMP::Settings::REVERSE;
+my constant UNDERLINE = JMP::Settings::UNDERLINE;
+
+# a home and a folder of files of the test's own
+my $home = scratch-home();
+my $work = $home.add('work');
+$work.mkdir;
+$work.add('fox.txt').spurt((1 .. 40).map({ $_ == 17 ?? "line $_ the quick brown fox" !! "line $_" }).join("\n") ~ "\n");
+$work.add('dog.txt').spurt("a lazy dog\nand a fox too\n");
+$work.add('ink.txt').spurt("red \e[31mfox ink\n");
+chdir $work;
+
+my $fox-file = $work.add('fox.txt').absolute;
+
+#| the keys of a script, put together: keys(press('down'), type('q'))
+sub keys (*@parts) { @parts.map({ |$_ }).List }
+
+#| jmp in fox, with a script of keys
+sub search-with (*@parts, Int :$rows = 24, Int :$columns = 80) {
+    return jmp-with(keys(|@parts), :$home, verb => 'in', text => 'fox', :$rows, :$columns);
+}
+
+#| the jmps remembered, most recent first; none when nothing has been
+sub remembered {
+    my $history = $home.add('.jmp.hist');
+    return () unless $history.e;
+    return parse-json($history.slurp).list;
+}
+
+#| the row of a screen as it was drawn, colours and all
+sub drawn-row ($terminal, Int $row --> Str) { $terminal.drawing[$row] }
+
+# `jmp in fox` finds six results: a file, then its matching line set in
+# under it, for dog.txt, fox.txt and ink.txt in that order
+my $quit       = type('q');
+my $to-the-fox = press('down', 'down', 'down');             # the matching line under fox.txt
+my $preview    = (|$to-the-fox, |press('right'));           # and into its preview
+
+# ---------------------------------------------------- the screen at 80x24
+
+my $t = search-with($quit);
+is $t.screen.elems, 24, 'the screen fills a terminal of 24 rows';
+ok $t.title-bar.starts-with('  jmp►  jmp in fox'), 'the title bar: the texticon, then the jmp on show';
+ok $t.title-bar.ends-with('1/6'), 'and where the cursor is among the results';
+is $t.results.grep({ $_ ne '' }).elems, 6, 'the results list the files and their matching lines';
+is $t.results[3], '    (17) line 17 the quick brown fox', 'a matching line is listed with its line number';
+ok $t.divider.starts-with('──'), 'a line parts the results from the preview';
+is $t.preview.join.trim, '', 'the preview is empty until a result is chosen';
+ok ($t.hints[0].contains('↑↓ Move') and $t.hints[1].contains('→ Preview')), 'two rows of key hints are at the foot';
+ok ($t.hints.join(' ').contains('q Quit') and $t.hints.join(' ').contains('? Help')), 'with the way out and the way to the help';
+ok $t.screen.all.chars <= 80, 'no row is wider than the screen';
+is $t.times-given-back, 1, 'leaving gives the terminal back';
+
+# -------------------------------------- echo before the round trip to a tool
+
+my @first = $t.screens[0].list;
+ok @first[0].contains('jmp in fox'), 'before the search runs, the title says what was asked';
+is @first[1], '···', 'a waiting mark stands where the results will arrive';
+is @first[21].trim, '[ Searching in files ]', 'and the status line says what jmp is waiting for';
+is $t.status-line, '', 'the remark is gone once the results arrive';
+
+# ------------------------------------------------ the results: Up and Esc
+
+$t = search-with(press('up'), $quit);
+ok $t.title-bar.ends-with('1/6'), 'results: Up on the first result stays there';
+
+$t = search-with(press('down', 'down'), $quit);
+ok $t.title-bar.ends-with('3/6'), 'results: Down moves the cursor down the results';
+
+$t = search-with(press('end', 'down'), $quit);
+ok $t.title-bar.ends-with('6/6'), 'results: End goes to the last, and Down stays there';
+
+$t = search-with(press('down', 'home'), $quit);
+ok $t.title-bar.ends-with('1/6'), 'results: Home goes back to the first';
+
+$t = search-with(press('escape'));
+is $t.times-given-back, 1, 'results: Esc leaves jmp, for this is the first level';
+
+$t = search-with(press('left'), $quit);
+is $t.status-line, '[ left does nothing here ]', 'results: Left has nowhere to go back to, and jmp says so';
+ok $t.title-bar.ends-with('1/6'), 'and nothing else changes';
+
+$t = search-with(type('z'), $quit);
+is $t.status-line, '[ z does nothing here ]', 'a key that does nothing is answered, never ignored';
+
+$t = search-with(type('z'), press('down'), $quit);
+is $t.status-line, '', 'a remark lasts until the next key';
+
+$t = search-with(type('x'));
+is $t.times-given-back, 1, 'x leaves too';
+
+$t = search-with(press('ctrl-c'));
+is $t.times-given-back, 1, 'and so does Ctrl-C';
+
+# ------------------------------------------------ going in to the preview
+
+$t = search-with($preview, $quit);
+ok ($t.divider.contains('fox.txt') and $t.divider.ends-with('line 17 of 40 ──')), 'Right previews the file, at the line that matched';
+is $t.preview.grep({ $_ eq 'line 17 the quick brown fox' }).elems, 1, 'the matching line is on show';
+is $t.preview.first({ .contains('quick') }, :k), 5, 'in the middle of the preview pane';
+ok ($t.hints.join(' ').contains('→ Edit') and $t.hints.join(' ').contains('← Results')), 'the hints now say what Right and Left do from here';
+ok $t.title-bar.ends-with('4/6'), 'the results keep their place';
+
+$t = search-with($to-the-fox, press('enter'), $quit);
+ok $t.divider.ends-with('line 17 of 40 ──'), 'Enter goes in as Right does';
+
+# ------------------------------------------------ the preview: Up and Esc
+
+$t = search-with($preview, press('down'), $quit);
+ok $t.divider.ends-with('line 18 of 40 ──'), 'preview: Down moves the cursor down the file';
+ok $t.title-bar.ends-with('4/6'), 'and not the cursor in the results';
+
+$t = search-with($preview, press('up', 'up'), $quit);
+ok $t.divider.ends-with('line 15 of 40 ──'), 'preview: Up moves the cursor up the file';
+
+$t = search-with($preview, press('home', 'up'), $quit);
+ok $t.divider.ends-with('line 1 of 40 ──'), 'preview: Up on the first line stays there';
+
+$t = search-with($preview, press('page-down'), $quit);
+ok $t.divider.ends-with('line 28 of 40 ──'), 'preview: PageDown moves by a pane of rows';
+
+$t = search-with($preview, press('escape', 'down'), $quit);
+ok $t.title-bar.ends-with('5/6'), 'preview: Esc goes back to the results, where Down now moves';
+ok $t.divider.ends-with('line 17 of 40 ──'), 'and the file stays on show';
+is $t.times-given-back, 1, 'Esc from the preview does not leave jmp';
+
+$t = search-with($preview, press('left', 'down'), $quit);
+ok $t.title-bar.ends-with('5/6'), 'preview: Left goes back to the results too';
+
+# ------------------------------------------------------- on to the editor
+
+$t = search-with($preview, press('down', 'enter'), $quit);
+is editor-was-sent($home).tail, "18 $fox-file", 'Enter in the preview opens the editor at the line the cursor is on';
+is $t.times-given-back, 2, 'the terminal is the editor\'s while it runs, and jmp takes it back';
+ok $t.divider.ends-with('line 18 of 40 ──'), 'afterwards the preview is where it was';
+is $t.preview.first({ .contains('quick') }, :k), $t.screen-before(1)[10 .. 20].first({ .contains('quick') }, :k), 'and nothing has moved on the screen';
+
+my @jmps = remembered();
+is @jmps[0]<jmp-command>, 'jmp in fox', 'the jmp is remembered: the command that led there';
+is @jmps[1]<line-number>, 18, 'and the place, with its line';
+is @jmps[1]<matching-text>, 'line 18', 'and what that line says';
+is @jmps[1]<absolute-path>, $fox-file, 'in its file';
+
+$t = search-with($preview, press('right'), $quit);
+is editor-was-sent($home).tail, "17 $fox-file", 'Right opens the editor too';
+
+# a file that goes away while it is on show
+my $doomed = $work.add('doomed.txt');
+$doomed.spurt("a fox that will not last\n");
+my $sent-before = editor-was-sent($home).elems;
+$t = jmp-with(keys(press('right'), type('q')), :$home, verb => 'on', text => "echo doomed.txt; rm doomed.txt");
+is $t.status-line, '[ That line names no file to preview ]', 'a result whose file is gone is not previewed, and jmp says why';
+
+# a file that goes away while the editor has it: this "editor" removes it
+my $config = $home.add('.jmp').slurp;
+$doomed.spurt("a fox that will not last\n");
+$home.add('.jmp').spurt($config.subst(/ 'editor.command.template' \N+ /, 'editor.command.template = rm [-filename-]'));
+$t = jmp-with(keys(press('right', 'enter', 'down'), type('q')), :$home, verb => 'on', text => 'echo doomed.txt');
+is $t.screen-before(1)[21].trim, '[ That file is no longer there ]', 'a file that is gone when the editor leaves is remarked on';
+ok $t.hints.join(' ').contains('→ Preview'), 'and the keys go back to the results';
+
+# an editor command that cannot be run at all
+$home.add('.jmp').spurt($config.subst(/ 'editor.command.template' \N+ /, 'editor.command.template = no-such-editor-for-jmp [-filename-] 2>/dev/null'));
+my $remembered-before = remembered().elems;
+$t = search-with($preview, press('enter'), $quit);
+is $t.status-line, '[ The editor command could not be run. To change it, run: jmp config ]', 'an editor that cannot be run is remarked on, with what to do';
+is remembered().elems, $remembered-before, 'and a jmp that did not reach the editor is not remembered';
+
+# an editor that opens and ends badly
+$home.add('.jmp').spurt($config.subst(/ 'editor.command.template' \N+ /, 'editor.command.template = false [-filename-]'));
+$t = search-with($preview, press('enter'), $quit);
+is $t.status-line, '[ The editor ended with status 1. To change its command, run: jmp config ]', 'an editor that ends badly is remarked on too';
+is remembered().elems, $remembered-before + 2, 'but that jmp reached the editor, and is remembered';
+$home.add('.jmp').spurt($config);
+
+# ------------------------------------------- a result that names no file
+
+$t = jmp-with(keys(press('right', 'down'), type('q')), :$home, verb => 'on', text => 'echo no file here; echo fox.txt');
+is $t.screen-before(1)[21].trim, '[ That line names no file to preview ]', 'a line that names no file says so when chosen';
+ok $t.title-bar.ends-with('2/2'), 'and the keys stay in the results: Down still moves there';
+
+$t = jmp-with(keys(press('down', 'right'), type('q')), :$home, verb => 'on', text => 'echo no file here; echo Died at fox.txt line 3.');
+ok $t.divider.ends-with('line 3 of 40 ──'), 'a line of any output that names a file and a line previews it there';
+
+# ---------------------------------------------------------------- the help
+
+$t = search-with(type('?'), $quit);
+ok $t.divider.contains('help'), 'the help is shown in the preview pane';
+ok $t.preview.join("\n").contains('Leave jmp'), 'with the way to leave on show at once';
+ok $t.hints.join(' ').contains('← Results'), 'and a hint for the way back';
+
+$t = search-with(type('?'), press('down', 'down'), $quit);
+ok $t.title-bar.ends-with('1/6'), 'help: Down moves through the help, not the results';
+
+$t = search-with(type('?'), press('escape', 'down'), $quit);
+ok $t.title-bar.ends-with('2/6'), 'help: Esc goes back to the results';
+is $t.times-given-back, 1, 'and does not leave jmp';
+
+$t = search-with(type('h'), press('right'), $quit);
+is $t.status-line, '[ right does nothing here ]', 'help: there is nothing to go in to';
+
+# ------------------------------------------------------------ typing a line
+
+$t = search-with(type('i'), press('escape'), $quit);
+my @typing = $t.screen-before(1).list;
+ok @typing[0].starts-with('  jmp►  jmp in'), 'i starts a line in the title bar';
+is @typing[22].trim, 'Enter Search', 'the hints say what Enter will do';
+is @typing[23].trim, 'Esc Cancel', 'and how to stop';
+ok $t.title-bar.contains('jmp in fox'), 'typing: Esc forgets the line, and the jmp on show is as it was';
+is $t.times-given-back, 1, 'and does not leave jmp';
+
+$t = search-with(type('i'), type('dog'), press('enter'), $quit);
+ok ($t.title-bar.contains('jmp in dog') and $t.title-bar.ends-with('1/2')), 'Enter runs the line, and its results take the place of the old';
+
+$t = search-with(type('i'), type('quit q'), press('backspace'), press('escape'), $quit);
+ok $t.screen-before(1)[0].contains('jmp in quit   '), 'a line being typed takes every key: q is a letter there, and Backspace rubs out';
+
+$t = search-with(type('idog'), press('enter'), $quit);
+ok $t.title-bar.contains('jmp in dog'), 'keys typed ahead arrive in order: i, and then the words';
+
+$t = search-with(type('i'), press('up'), type('dog'), press('escape'), $quit);
+ok $t.screen-before(1)[0].contains('jmp in dog'), 'typing: Up does nothing to the line';
+
+$t = search-with(type('i'), press('enter'), $quit);
+ok $t.title-bar.contains('jmp in fox'), 'Enter on an empty line runs nothing';
+
+$t = search-with(type('o'), type('echo fox.txt'), press('enter'), $quit);
+ok ($t.title-bar.contains('jmp on echo fox.txt') and $t.title-bar.ends-with('1/1')), 'o runs a command and lists what it prints';
+
+$t = search-with(type('t'), type('dog.txt'), press('enter'), $quit);
+ok ($t.title-bar.contains('jmp to dog.txt') and $t.results[0].contains('dog.txt')), 't locates a file';
+
+$t = search-with(type('i'), type('nothing-like-this'), press('enter'), $quit);
+is $t.status-line, '[ Nothing found ]', 'a search that finds nothing says so';
+ok $t.title-bar.ends-with('0/0'), 'and the interface stays, ready for another';
+
+# where the cursor is while typing
+$t = search-with(type('i'), type('dog'), press('escape'), $quit);
+ok $t.cursor-row == -1, 'no cursor is shown once the line is closed';
+
+# ----------------------------------------------------------------- a paste
+
+$t = search-with(type('i'), paste('quick brown'), press('enter'), $quit);
+ok $t.title-bar.contains('jmp in quick brown'), 'a paste goes into the line being typed, whole';
+
+$t = search-with(paste('q'), press('down'), $quit);
+is $t.screen-before(1)[21].trim, '[ Nothing was pasted: a paste goes into a line being typed ]', 'a paste with no line to go in is never taken for keys';
+ok $t.title-bar.ends-with('2/6'), 'and jmp carries on';
+
+# ------------------------------------------- the jmps remembered: bare jmp
+
+search-with($preview, press('enter'), $quit);                   # the jmp to be remembered
+$t = jmp-with(keys($quit), :$home);
+ok $t.results[0].ends-with('> jmp in fox'), 'bare jmp lists the jmps remembered: the command';
+ok $t.results[1].contains('fox.txt (17)'), 'and under it the place it led to';
+
+$t = jmp-with(keys(press('down', 'right'), $quit), :$home);
+ok $t.divider.ends-with('line 17 of 40 ──'), 'a remembered place previews at its line';
+
+$t = jmp-with(keys(press('right'), press('escape'), $quit), :$home);
+my @offered = $t.screen-before(1).list;
+ok (@offered[0].contains('jmp in fox') and @offered[22].contains('Enter Search')), 'choosing a remembered command puts it in the title bar to run';
+ok $t.results[0].ends-with('> jmp in fox'), 'and runs nothing until Enter says so';
+
+$t = jmp-with(keys(press('right', 'enter'), $quit), :$home);
+ok $t.title-bar.ends-with('1/6'), 'Enter then runs it';
+
+# ---------------------------------------------- nothing remembered at all
+
+my $new-home = scratch-home();
+$t = jmp-with(keys($quit), home => $new-home);
+is $t.status-line, '[ No jmps to show yet ]', 'with nothing remembered, bare jmp says so';
+ok $t.hints.join(' ').contains('i In files'), 'and the hints say how to start';
+remove-folder($new-home);
+keep-state-in($home);
+
+# -------------------------------------------------- focus is seen by colour
+
+$t = search-with($quit);
+ok drawn-row($t, 1).starts-with(GREEN), 'in the results, the cursor\'s line is in jmp\'s green';
+
+$t = search-with($preview, $quit);
+ok drawn-row($t, 4).starts-with(GREY), 'in the preview, the results\' cursor is greyed';
+ok drawn-row($t, 10 + 5).starts-with(GREEN), 'and the preview\'s cursor is in green';
+
+%*ENV<NO_COLOR> = '1';
+$t = search-with($preview, $quit);
+ok (drawn-row($t, 4).starts-with(UNDERLINE) and drawn-row($t, 15).starts-with(REVERSE)), 'without colour: reverse where the keys are, underline where they are not';
+nok ($t.drawing.join.contains(GREEN) or $t.drawing.join.contains(GREY)), 'and no colour at all';
+%*ENV<NO_COLOR>:delete;
+
+# ------------------------------------- what a file says cannot draw on it
+
+$t = search-with(press('end', 'right'), $quit);
+ok $t.preview[0] eq 'red ·[31mfox ink', 'an escape in a file is shown as a mark';
+nok $t.drawing.join.contains("\e[31m"), 'and never reaches the terminal as a colour';
+
+# -------------------------------------------------------- nothing moves
+
+my $places = search-with($preview, type('?'), type('i'), press('escape'), $quit);
+my @divider-rows = $places.screens.map({ .first({ .starts-with('──') }, :k) }).unique;
+is @divider-rows.join(' '), '9', 'the line between the panes is on the same row in every place';
+is $places.screens.map({ .elems }).unique.join(' '), '24', 'and every screen has every row';
+
+# ------------------------------------------------------- other sizes
+
+$t = search-with($preview, $quit, rows => 60, columns => 200);
+is $t.screen.elems, 60, 'a large terminal is filled';
+ok ($t.hints[0].contains('↑↓ Move') and $t.screen[58].contains('↑↓ Move')), 'with the hints on its last two rows';
+ok $t.divider.chars == 200, 'and the line between the panes runs its whole width';
+
+$t = search-with($preview, $quit, rows => 8, columns => 40);
+is $t.screen.elems, 8, 'a short terminal keeps the panes';
+nok $t.screen.join.contains('Quit'), 'and drops the hints';
+ok $t.screen.all.chars <= 40, 'with no row wider than the screen';
+
+chdir $home.parent;
+remove-folder($home);

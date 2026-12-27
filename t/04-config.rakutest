@@ -1,0 +1,53 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
+
+# The config file: created with working defaults, and read with or
+# without quotes round its values.
+use v6;
+use lib 'lib';
+use lib 't/lib';
+
+use Test;
+use JMP::Config;
+use JMP::Editor;
+use JMP::Memory;
+use JMPTest;
+
+plan 9;
+
+my $*HOME = scratch-folder();
+
+# the default config: an unquoted editor template, quoted by the editor itself
+my $default = JMP::Config.new;
+ok $*HOME.add('.jmp').e, 'the first run writes a config file';
+is $default.get('editor.command.template', { filename => '/tmp/test.go', line-number => 42 }),
+    'nano +42 /tmp/test.go', 'default editor template carries no quotes';
+is $default.get('find.command.template'),
+    q[rg --line-number --with-filename --no-heading --color never '[-search-terms-]'],
+    'default config uses ripgrep with stable file:line:text output';
+ok $*HOME.add('.jmp').slurp.contains('#'), 'and the file teaches its own format in comments';
+
+my $editor = JMP::Editor.new(config => $default, memory => JMP::Memory.new);
+ok $editor.can('edit-at-line'), 'editor quotes the filename itself';
+
+# a config with quoted values and an indented comment
+$*HOME.add('.jmp').spurt(q:to/CONFIG/);
+    # a comment
+        # an indented comment: editor.command.template = ignored
+    editor.command.template = "nano +[-line-number-] [-filename-]"
+    find.command.template = "rg --line-number '[-search-terms-]'"
+    locate.command.template = "locate '[-search-terms-]'"
+    CONFIG
+
+my $config = JMP::Config.new;
+is $config.get('editor.command.template', { filename => '/tmp/test.go', line-number => 42 }),
+    'nano +42 /tmp/test.go', 'double quotes are stripped from the editor template';
+is $config.get('find.command.template', { search-terms => 'TODO' }),
+    "rg --line-number 'TODO'", 'double quotes are stripped from the find template';
+is $config.get('locate.command.template', { search-terms => 'config.go' }),
+    "locate 'config.go'", 'double quotes are stripped from the locate template';
+
+throws-like { $config.get('browser.command.template') }, Exception,
+    message => /^ 'key browser.command.template does not exist' /,
+    'a missing key names itself';
+
+remove-folder($*HOME);

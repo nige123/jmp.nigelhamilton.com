@@ -1,125 +1,43 @@
 ---
-applyTo: "lib/JMP/UI.rakumod"
+applyTo: "lib/JMP/UI.rakumod,lib/JMP/UI/*.rakumod,lib/JMP/Terminal.rakumod,lib/JMP/Welcome.rakumod"
 ---
 
-# Terminal::UI Best Practices for JMP
+# The interface: rules for JMP::UI
 
-These rules distil patterns observed in the Terminal::UI 0.1.13 example files
-and confirmed against its source.  Follow them whenever editing `JMP::UI`.
+jmp draws its own interface on its own terminal layer (`lib/JMP/Terminal.rakumod`).
+It uses no terminal module from outside. `SOURCE-MAP.md` says which module
+holds what. These are the rules the interface keeps; each is pinned by a
+test in `t/20-interface.rakutest`.
 
-## Heights — use `fr => 1` for flexible panes
+## Keys
 
-```raku
-$ui.setup(heights => [1, 15, fr => 1, 1]);
-```
+- Up and Down move within the pane that has the keys. Right or Enter goes
+  in: a result to its preview, a line of the preview to the editor. Left or
+  Esc goes back exactly one level; Esc from the results leaves jmp.
+- Every place (`results`, `preview`, `help`, `typing`) answers two questions
+  in a test: where does Up go, and where does Esc go.
+- `lib/JMP/UI/Keymap.rakumod` is the one table of keys. A key that does
+  nothing in a place is answered with a remark, never ignored.
+- A line being typed takes every key. A paste goes into it whole, and
+  outside it is never taken for keys.
 
-- Plain integers set fixed row counts.
-- `fr => N` is a fractional (flexible) specifier; Terminal::UI distributes
-  whatever rows remain after fixed panes are allocated.
-- **Do not** manually detect screen rows or compute pane heights.  The
-  framework handles terminal resize automatically.
+## The screen
 
-## Pane variables — use destructuring
+- The two rows of hints at the foot are the one place the keys are taught,
+  and they are always there. The help is the reference behind them.
+- Nothing moves up or down between places: every row keeps its place.
+- The pane with the keys shows it by colour: its cursor line is green, the
+  other pane's grey (reverse and underline where `NO_COLOR` is set).
+- Echo before a round trip: the title and a waiting mark are drawn before
+  a search or a command runs.
+- What a file or a command says never reaches the terminal raw:
+  `lib/JMP/UI/Row.rakumod` makes each line safe.
+- Measure at 80 columns and 24 rows first, then a large terminal.
 
-```raku
-my ($title, $results, $preview, $footer) = $ui.panes;
-```
+## Testing and debugging
 
-Prefer this over indexed access (`$ui.panes[0]`, etc.) for readability.
-
-## Display-only panes — disable selection and auto-scroll
-
-```raku
-$title.selectable  = False;
-$title.auto-scroll = False;
-$footer.selectable  = False;
-$footer.auto-scroll = False;
-```
-
-Tab-focus navigation skips non-selectable panes.  Setting `auto-scroll =
-False` prevents content added with `put` from scrolling the pane.
-
-## Key bindings — keep one real `'quit'` action
-
-`interact()` resolves a `done` key by finding the binding mapped to the
-`'quit'` action.  Always preserve at least one such mapping:
-
-```raku
-$ui.bind(Q => 'quit', q => 'jmp-quit', x => 'jmp-quit', X => 'jmp-quit');
-```
-
-## Synchronous immediate quit — use `on-sync`
-
-```raku
-$ui.on-sync(|{
-    'jmp-quit' => -> {
-        $ui.shutdown;
-        die $quit-token;
-    }
-});
-```
-
-`on-sync` fires in the event loop without deferral, so the TUI shuts down
-before the next repaint.
-
-## Terminal restoration — always clean up in `LEAVE`
-
-```raku
-LEAVE {
-    $ui.shutdown;
-    run 'stty', 'sane';
-    print "\n";
-    $*OUT.flush;
-}
-```
-
-`stty sane` restores cooked-mode line discipline after raw terminal input.
-The trailing newline ensures the shell prompt appears on a fresh line.
-
-## Interact + catch pattern
-
-```raku
-try {
-    $ui.interact;
-    CATCH {
-        default {
-            .rethrow if .message ne $quit-token;
-        }
-    }
-}
-```
-
-`interact` blocks until the done key is pressed.  The `CATCH` block silences
-only the controlled `$quit-token` exception; all other errors propagate.
-
-## Pane event handlers
-
-```raku
-$results.on: select => -> :%meta { ... };
-$preview.on: select => -> :%meta { ... };
-```
-
-Pass metadata through `put` and retrieve it in the handler:
-
-```raku
-$results.put($hit.render, meta => { hit-index => $index });
-```
-
-## Pane-level bindings for scrolling / paging
-
-```raku
-$ui.bind('pane', CursorRight => 'page-down', l => 'page-down');
-$ui.bind('pane', CursorLeft  => 'page-up',   h => 'page-up');
-```
-
-## Editor round-trip — use `pause-and-do` + `refresh`
-
-```raku
-$ui.pause-and-do({
-    $!editor.edit($!title, $hit);
-});
-$ui.refresh(:hard);
-```
-
-`pause-and-do` suspends the TUI, runs the block (which may take over the
-terminal), then resumes.  `:hard` forces a full redraw.
+- Test at the screen: `jmp-with` in `t/lib/JMPTest.rakumod` runs the whole
+  interface on a script of keys and hands back every screen it drew.
+- `t/40-in-a-terminal.rakutest` drives the real program in a pseudo-terminal.
+- The log (`~/.local/state/jmp/log`) says where each key went. Read it first
+  when the interface did something unexpected. It never holds what was typed.

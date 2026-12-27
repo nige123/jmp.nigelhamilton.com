@@ -1,0 +1,68 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
+
+# The preview: a hit's file with the cursor on the hit's line, and the
+# place the cursor is on as the hit the editor would open.
+use v6;
+use lib 'lib';
+use lib 't/lib';
+
+use Test;
+use JMP::File::Hit;
+use JMP::UI::Preview;
+use JMPTest;
+
+plan 17;
+
+my $folder = scratch-folder();
+my $file   = $folder.add('notes.txt');
+$file.spurt((1 .. 1000).map({ "  line $_ of the notes" }).join("\n") ~ "\n");
+
+sub hit-at (Int $line, IO::Path $path = $file) {
+    return JMP::File::Hit.new(
+        relative-path => $path.basename,
+        absolute-path => $path.absolute,
+        line-number   => $line,
+    );
+}
+
+my $preview = JMP::UI::Preview.new;
+nok $preview.shows-something, 'the preview starts with nothing on show';
+is $preview.where, '', 'and nowhere to say the cursor is';
+
+$preview.show-hit(hit-at(700));
+ok $preview.shows-a-file, 'a previewed file is the place on show';
+is $preview.name, 'notes.txt', 'named as the hit names it';
+is $preview.line-number, 700, 'and the cursor is on its line';
+is $preview.pane.line-count, 1000, 'the whole file is there to move through';
+is $preview.where, 'line 700 of 1000', 'where the cursor is, in words';
+
+$preview.pane.move-by(2);
+my $chosen = $preview.hit-under-cursor;
+is $chosen.line-number, 702, 'the line the cursor is moved to is where the editor would open';
+is $chosen.matching-text, 'line 702 of the notes', 'with what that line says, to be remembered';
+is $chosen.absolute-path, $file.absolute, 'in the same file';
+
+$preview.show-hit(hit-at(5000));
+is $preview.line-number, 1000, 'a line past the end of the file is its last line';
+
+# the file changes while the editor has it
+$file.spurt("only\ntwo lines now\n");
+$preview.read-again;
+is $preview.where, 'line 2 of 2', 'the file is read again after the editor, with the cursor as near as it can be';
+
+# a result that is not a file takes the file's place: there is nothing to open
+$preview.show-nothing;
+nok $preview.shows-a-file, 'showing nothing forgets the file shown before';
+ok $preview.pane.is-empty, 'and its lines';
+
+# the help is on show, and is no file
+$preview.show-help(('a line of help', 'and another'));
+ok $preview.shows-something, 'the help is something on show';
+nok $preview.shows-a-file, 'but it is no file for the editor';
+
+my $nothing-in-it = $folder.add('empty.txt');
+$nothing-in-it.spurt('');
+$preview.show-hit(hit-at(1, $nothing-in-it));
+is $preview.where, 'line 1 of 1', 'an empty file previews as one empty line';
+
+remove-folder($folder);

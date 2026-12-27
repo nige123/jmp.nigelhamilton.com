@@ -47,7 +47,9 @@ jmp has a new interface, drawn by jmp itself, and now needs no module but its ow
 - `zef test .` passed in a clean copy, and `zef install .` put a working `jmp` in a scratch location.
 - The compiled file was driven in a pseudo-terminal at 80x24: search, preview, editor, typing a search, the help, the welcome with motion and colour, and leaving. `t/40-in-a-terminal.rakutest` repeats the essentials on every run.
 - Seventeen deliberate breakages of the code were each caught by the tests meant to catch them.
-- The macOS file has not been built or run: the workflow that builds it runs on a tag.
+- The workflow built both files on GitHub: on Linux and on macOS the suite passed under Raku++ and again against the compiled file (563 tests each time). The macOS file holds both arm64 and x86_64. Nobody has yet used the macOS file at a real terminal.
+- The Linux file ran in bare ubuntu:24.04, debian:trixie and fedora:41 containers. It needs glibc 2.38 or newer, so it does not run on ubuntu:22.04 or debian:bookworm.
+- The suite also passes with the temporary folder behind a link and deep in the filesystem, as macOS has it.
 
 ## Release 55 (2026-12-26)
 

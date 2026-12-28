@@ -3,6 +3,10 @@
 
 Date: 2026-12-28
 
+## Unreleased
+
+- The files that tell coding agents how to work here (`AGENTS.md`, `agents/` and the agent instructions under `.github/`) are no longer in the repository. Like the agent settings before them, they are kept on a developer's machine, so release 57's note that they stay no longer holds.
+
 ## Release 57 (2026-12-28)
 
 ### Summary

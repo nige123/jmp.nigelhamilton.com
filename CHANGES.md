@@ -1,11 +1,26 @@
 <!-- Copyright Nige Ltd. Author: Nigel Hamilton. -->
 # Changes
 
-Date: 2026-12-28
+Date: 2026-12-29
 
-## Unreleased
+## Release 58 (2026-12-29)
+
+### Summary
+
+jmp itself is as it was in 56 and 57. This release leaves out of the repository, and so out of what zef installs from, the files that tell coding agents how to work here.
+
+### Highlights
 
 - The files that tell coding agents how to work here (`AGENTS.md`, `agents/` and the agent instructions under `.github/`) are no longer in the repository. Like the agent settings before them, they are kept on a developer's machine, so release 57's note that they stay no longer holds.
+- Bumped project version to `58` in code and metadata.
+
+### Validation Notes
+
+- `prove --ext .rakutest -e 'raku -Ilib' t/` passed under Rakudo 2026.09 (22 files, 563 tests).
+- `prove --ext .rakutest -e 'rakupp -Ilib' t/` passed under Raku++ 5.12.0 (the same 563).
+- `JMP_TEST_BIN=build/jmp prove --ext .rakutest -e 'rakupp -Ilib' t/` passed against the compiled file (the same 563). The file ran alone with an empty environment, and links only libc and libm.
+- `zef test .` passed in a clean copy, and `zef install .` put a working `jmp` in a scratch location. The clean copy holds no file written for a coding agent.
+- The interface was not driven by hand for this release: no code that draws it changed. `t/40-in-a-terminal.rakutest` drove it in a pseudo-terminal in each run of the suite.
 
 ## Release 57 (2026-12-28)
 

@@ -3,7 +3,7 @@
 #| The version of jmp: said by `jmp version` and in the help.
 unit module JMP::Version;
 
-our constant VERSION = '57';
+our constant VERSION = '58';
 
 #| Is a version newer than another? Each is numbers, the first counting
 #| most: 2 is newer than 1, 1.10 than 1.9, and 1.1 than 1.

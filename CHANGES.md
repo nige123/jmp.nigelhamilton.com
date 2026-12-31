@@ -1,7 +1,29 @@
 <!-- Copyright Nige Ltd. Author: Nigel Hamilton. -->
 # Changes
 
-Date: 2026-12-29
+Date: 2026-12-31
+
+## Release 59 (2026-12-31)
+
+### Summary
+
+jmp behaves as it did in 58, but for the first line of `jmp help`. This release is about what jmp says of itself: a short README with a recording of jmp in action, and one description of jmp everywhere it is described.
+
+### Highlights
+
+- The README is a quarter of its length. It says what jmp is, shows it, and gives the four ways it is used: `jmp in`, `jmp on`, `jmp to` and bare `jmp`. It says plainly that jmp is a meta-tool: the searching and the editing are done by the tools you already like, and jmp joins them up.
+- The README opens with a recording of jmp itself: the welcome, a search in files, the preview, the editor opening at the line, `jmp on git status`, and bare `jmp` going back to a place it remembers. `images/demo.gif` showed the interface as it was before release 56, and is replaced.
+- jmp is described in one way wherever it is described. The first line of `jmp help` is now `jmp - find it, jump to it, edit it, with the tools you already use`, where it was `jmp - jump to files in your workflow`. The description in `META6.json`, which raku.land shows, and the doc on `JMP` say the same.
+- The README no longer lists every key and command: the foot of jmp's screen shows the keys, and `jmp help` lists the commands. It still says where the log is kept and how to turn it off.
+- Bumped project version to `59` in code and metadata.
+
+### Validation Notes
+
+- `prove --ext .rakutest -e 'raku -Ilib' t/` passed under Rakudo 2026.09 (22 files, 563 tests).
+- `prove --ext .rakutest -e 'rakupp -Ilib' t/` passed under Raku++ 5.12.0 (the same 563).
+- `JMP_TEST_BIN=build/jmp prove --ext .rakutest -e 'rakupp -Ilib' t/` passed against the compiled file (the same 563).
+- `zef test .` passed in a clean copy, and `zef install .` put a working `jmp` in a scratch location.
+- The recording is of the real jmp, built from this source, run in a sample project with `rg`, `git` and `nano` as its tools and jmp's own first-run config. Its frames were looked at one by one: the welcome, the results, the preview, the editor at line 21, the output of `git status`, and the remembered jmp.
 
 ## Release 58 (2026-12-29)
 

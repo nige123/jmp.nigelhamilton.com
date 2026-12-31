@@ -7,7 +7,7 @@ unit module JMP::Words::English;
 
 my constant USAGE = q:to"USAGE";
 
-    jmp - jump to files in your workflow
+    jmp - find it, jump to it, edit it, with the tools you already use
 
     Usage:
 

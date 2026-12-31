@@ -13,7 +13,7 @@ Keyed by what someone wants to change, in the words they would use.
 |---|---|---|---|
 | a command, or what it takes | `lib/JMP/CLI.rakumod` | `t/30-command-line.rakutest` | the usage in `lib/JMP/Words/English.rakumod`, `README.md` |
 | the usage text, an error, a hint, a remark, the help: any sentence jmp says | `lib/JMP/Words/English.rakumod` | `t/02-words.rakutest`, `t/20-interface.rakutest`, `t/30-command-line.rakutest` | `README.md` when a command or key is named |
-| a number jmp limits itself by, a colour, or a mark it draws: the history cap, the results pane's share, jmp's green, the welcome's timing | `lib/JMP/Settings.rakumod` | `t/07-memory.rakutest`, `t/10-screen-parts.rakutest`, `t/12-welcome.rakutest` | `README.md`, `CHANGES.md` |
+| a number jmp limits itself by, a colour, or a mark it draws: the history cap, the results pane's share, jmp's green, the welcome's timing | `lib/JMP/Settings.rakumod` | `t/07-memory.rakutest`, `t/10-screen-parts.rakutest`, `t/12-welcome.rakutest` | `CHANGES.md`; the recording when the look changes |
 | the config file a first run writes | `lib/JMP/Config/Defaults.rakumod` | `t/04-config.rakutest` | `README.md` |
 | how the config file is read | `lib/JMP/Config.rakumod` | `t/04-config.rakutest` | |
 | how a command template's slots are filled | `lib/JMP/Template.rakumod` | `t/01-template.rakutest` | |
@@ -43,6 +43,8 @@ Keyed by what someone wants to change, in the words they would use.
 | where an update comes from, and which file is for which system | `lib/JMP/Update/Release.rakumod`; the URL, `JMP_UPDATE_FROM` and the table of files are in `lib/JMP/Settings.rakumod` | `t/31-update.rakutest` | the names of the files in `.github/workflows/binaries.yml` |
 | the version | `lib/JMP/Version.rakumod` | `t/30-command-line.rakutest`, `t/52-meta.rakutest` | `META6.json`, `CHANGES.md` |
 | how the standalone binary is built | `rakupp/build.sh` here; `.github/workflows/binaries.yml` for a release | the suite with `JMP_TEST_BIN` | `README.md` |
+| the one line that says what jmp is | the usage in `lib/JMP/Words/English.rakumod` | `t/30-command-line.rakutest` | the doc on `lib/JMP.rakumod`, the description in `META6.json`, the top of `README.md` |
+| the recording at the top of the README | `images/demo.gif` | none: look at it | record it again when the interface's look changes: it is a capture of jmp itself, welcome included |
 
 ## Every module
 

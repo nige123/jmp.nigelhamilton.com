@@ -1,9 +1,9 @@
 {
     "perl"        : "6",
     "name"        : "jmp",
-    "version"     : "58",
+    "version"     : "59",
     "auth"        : "zef:nige123",
-    "description" : "search files and jump to matching lines in your favourite text editor",
+    "description" : "Find it. Jump to it. Edit it. A meta-tool that joins the search tools you already use to your editor, at the exact line",
     "license"     : "Artistic-2.0",
     "depends"     : [ ],
     "test-depends": [ ],

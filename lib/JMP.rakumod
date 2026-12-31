@@ -9,7 +9,9 @@ use JMP::UI;
 use JMP::UI::Log;
 use JMP::Welcome::Once;
 
-#| jmp - jump quickly to edit matching files (2016-now, Artistic Licence 2.0).
+#| jmp - find it, jump to it, edit it, with the tools you already use
+#| (2016-now, Artistic Licence 2.0). jmp is a meta-tool: the searching and
+#| the editing are done by the person's own tools, and jmp joins them up.
 #| The program as a whole: the Finder finds places, the interface shows
 #| them, and the Editor is handed the one the person chooses.
 unit class JMP;

@@ -37,13 +37,13 @@ is $out.chomp, $version, '--version says it too';
 
 ($code, $out, $err) = jmp('help', :$home);
 is $code, 0, 'jmp help exits successfully';
-ok $out.contains('jmp - jump to files in your workflow'), 'and prints the usage';
+ok $out.contains('jmp - find it, jump to it, edit it, with the tools you already use'), 'and prints the usage';
 ok $out.contains('jmp to <filename>'), 'which documents jmp to';
 ok $out.contains('jmp welcome'), 'and jmp welcome';
 is $err, '', 'with nothing on standard error';
 
 ($code, $out, $err) = jmp('help', 'extra', :$home);
-ok ($code == 0 and $out.contains('jmp - jump to files in your workflow')), 'jmp help ignores extra arguments';
+ok ($code == 0 and $out.contains('jmp - find it, jump to it, edit it, with the tools you already use')), 'jmp help ignores extra arguments';
 
 ($code, $out, $err) = jmp('--help', :$home);
 ok ($code == 0 and $out.contains('jmp to <filename>')), '--help prints the usage';

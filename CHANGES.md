@@ -1,7 +1,24 @@
 <!-- Copyright Nige Ltd. Author: Nigel Hamilton. -->
 # Changes
 
-Date: 2026-12-31
+Date: 2027-01-02
+
+## Release 60 (2027-01-02)
+
+### Summary
+
+jmp behaves as it did in 59. The files to download are built with Raku++ 6.0.0, where 59's were built with 5.12.0.
+
+### Highlights
+
+- The compiler is Raku++ 6.0.0. Nothing in jmp had to change for it.
+- Bumped project version to `60` in code and metadata.
+
+### Validation Notes
+
+- `prove --ext .rakutest -e 'raku -Ilib' t/` passed under Rakudo 2026.09 (22 files, 563 tests).
+- `prove --ext .rakutest -e 'rakupp -Ilib' t/` passed under Raku++ 6.0.0 (the same 563).
+- `JMP_TEST_BIN=build/jmp prove --ext .rakutest -e 'rakupp -Ilib' t/` passed against the compiled file (the same 563).
 
 ## Release 59 (2026-12-31)
 

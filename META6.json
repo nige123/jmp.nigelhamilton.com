@@ -1,7 +1,7 @@
 {
     "perl"        : "6",
     "name"        : "jmp",
-    "version"     : "59",
+    "version"     : "60",
     "auth"        : "zef:nige123",
     "description" : "Find it. Jump to it. Edit it. A meta-tool that joins the search tools you already use to your editor, at the exact line",
     "license"     : "Artistic-2.0",

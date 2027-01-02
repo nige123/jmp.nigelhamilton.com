@@ -18,7 +18,7 @@ on:
   push:
     tags: ['v*']
 env:
-  RAKUPP_VERSION: v5.12.0      # pinned; run every system again when it moves
+  RAKUPP_VERSION: v6.0.0      # pinned; run every system again when it moves
   APP: jmp                     # the file name people run
   # The files a release carries are named jmp-<target>, with a .sha256 beside
   # each. `jmp update` in every copy already installed fetches them by those
